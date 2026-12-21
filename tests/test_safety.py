@@ -372,6 +372,65 @@ def test_audit_chain_hashes_and_tamper_detection(tmp_path):
     assert ok3 is False
 
 
+# --------------------------------------------------------------------------- #
+# LBK-13: fail closed (stop the beam) on guard violation / device error; no
+# concurrent serial polling during a job
+# --------------------------------------------------------------------------- #
+def test_guard_violation_stops_beam_via_watchdog(tmp_path):
+    h = Harness(tmp_path)
+    d, s, job = h.start_stream(gcode="G21\nG90\nM3 S400\nG1 X60 Y10 F300\nM5\n")
+    d.wait_for_job(timeout=3)
+    assert d.state == "error"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "GuardViolation"
+    assert any("outside envelope" in e for e in result["errors"])
+    written = b"".join(h.fakes[-1].written)
+    assert b"!" in written, "feed hold not sent on guard violation"
+    assert b"M5\n" in written, "M5 not sent on guard violation"
+    assert b"\x18" in written, "soft reset not sent on guard violation"
+    assert b"X60" not in written  # the offending line itself is never streamed
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: guard_violation offending_line=G1 X60 Y10 F300" in ev
+    assert "# watchdog: feed hold -> M5 -> soft reset" in ev
+
+
+def test_device_error_stops_beam_via_watchdog(tmp_path):
+    h = Harness(tmp_path, fake_kwargs={"error_on": "G1 X5 Y5 F300"})
+    d, s, job = h.start_stream(gcode="G21\nG1 X5 Y5 F300\nG1 X6 Y6 F300\n")
+    d.wait_for_job(timeout=3)
+    assert d.state == "error"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "Error"
+    written = b"".join(h.fakes[-1].written)
+    assert b"!" in written and b"M5\n" in written and b"\x18" in written
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: device_error offending_line=G1 X5 Y5 F300" in ev
+
+
+def test_polling_get_status_mid_stream_does_not_trigger_watchdog(tmp_path):
+    long_gcode = "G21\nG90\nM5\n" + "".join("G1 X10 Y10 F300\n" for _ in range(15)) + "M5\n"
+    h = Harness(tmp_path, fake_kwargs={"reply_delay": 0.01}, stream_timeout=0.5)
+    d, s, job = h.start_stream(gcode=long_gcode)
+    reader = h.session("read")
+    polls = 0
+    saw_streaming = False
+    deadline = time.time() + 5
+    while time.time() < deadline and d.state == "streaming":
+        st = d.handle(reader, "get_status", {})
+        polls += 1
+        if st["state"] == "streaming":
+            saw_streaming = True
+        time.sleep(0.002)
+    d.wait_for_job(timeout=5)
+    assert saw_streaming and polls > 5
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == len(long_gcode.strip().splitlines())
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+
+
 def test_audit_chain_direct(tmp_path):
     chain = AuditChain(tmp_path / "audit.jsonl")
     chain.append({"actor": "cli", "action": "a", "args": {}, "result": "ok"})

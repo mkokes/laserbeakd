@@ -346,6 +346,7 @@ class Daemon:
         self._audit_chain = AuditChain(self.audit_log, clock=self._clock)
         self._closed = False
         self._stream_lock = threading.Lock()
+        self._serial_lock = threading.RLock()
         self._job_controller: str | None = None
         self._watchdog_reason: str | None = None
         self._watchdog_offending: str | None = None
@@ -516,9 +517,12 @@ class Daemon:
             "last_job": self._last_job,
             "session_level": session.level,
         }
-        if self._streamer is not None:
+        if self._streamer is not None and not self.is_job_running():
+            # Never poll the serial port while a job is streaming: the stream owns the
+            # reader and a concurrent `?` would swallow `ok` lines (return the cache instead).
             try:
-                self._last_machine_status = self._streamer.request_status()
+                with self._serial_lock:
+                    self._last_machine_status = self._streamer.request_status()
                 out["machine_status"] = self._last_machine_status
                 out["wpos"] = self._last_machine_status.get("wpos")
                 out["mpos"] = self._last_machine_status.get("mpos")
@@ -910,18 +914,30 @@ class Daemon:
         streamer = self._streamer
         if streamer is not None:
             try:
+                # realtime feed hold is a single byte and always immediate
                 streamer.feed_hold()
                 time.sleep(0.02)
+                acquired = self._serial_lock.acquire(timeout=1.0)
                 try:
-                    streamer.send_line("M5")
-                except (GrblDeviceError, GrblTimeout, OSError):
-                    pass
-                try:
-                    streamer.soft_reset()
-                except OSError:
-                    pass
+                    if acquired:
+                        prev_timeout = streamer.timeout
+                        streamer.timeout = min(prev_timeout, 0.3)
+                        try:
+                            streamer.send_line("M5")
+                        except (GrblDeviceError, GrblTimeout, OSError):
+                            pass
+                        finally:
+                            streamer.timeout = prev_timeout
+                    try:
+                        streamer.soft_reset()
+                    except OSError:
+                        pass
+                finally:
+                    if acquired:
+                        self._serial_lock.release()
             except Exception:
                 pass
+
     def _watchdog_poll(
         self,
         streamer: GrblStreamer,
@@ -930,11 +946,13 @@ class Daemon:
         """Poll `?` between lines; return a watchdog reason if beam is on without motion."""
         now = time.monotonic()
         try:
-            st = streamer.request_status()
+            with self._serial_lock:
+                st = streamer.request_status()
         except (GrblTimeout, GrblDeviceError, OSError):
             return None
         if not st:
             return None
+        self._last_machine_status = st
         pos = tuple(st.get("wpos") or st.get("mpos") or [])
         if pos != state.get("last_pos"):
             state["last_pos"] = pos
@@ -990,17 +1008,24 @@ class Daemon:
                         job.errors = errors
                         ev.write(f"! {line}\n< {msg}\n")
                         end_state = "GuardViolation"
+                        # fail closed: stop the beam via the watchdog intervention
+                        self._current_line = line
+                        self._trigger_watchdog("guard_violation")
+                        self._current_line = None
                         break
                     ev.write(f"> {line}\n")
                     self._current_line = line
                     try:
-                        streamer.send_line(line)
+                        with self._serial_lock:
+                            streamer.send_line(line)
                     except GrblDeviceError as e:
                         msg = str(e)
                         errors.append(msg)
                         end_state = "Alarm" if "ALARM" in msg else "Error"
                         ev.write(f"< {msg}\n")
                         job.errors = errors
+                        # fail closed: error/ALARM must still stop the beam
+                        self._trigger_watchdog("device_error")
                         self._current_line = None
                         break
                     except GrblTimeout as e:
@@ -1024,7 +1049,8 @@ class Daemon:
                     end_state = "Aborted"
                     ev.write("# abort requested; stream stopped\n")
                 if self._watchdog_reason:
-                    end_state = "Watchdog"
+                    if end_state == "Idle":
+                        end_state = "Watchdog"
                     offending = self._watchdog_offending
                     ev.write(
                         f"# watchdog: {self._watchdog_reason} offending_line="
