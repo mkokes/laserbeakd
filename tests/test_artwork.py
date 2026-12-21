@@ -332,6 +332,34 @@ def test_prepare_job_vectorize_without_potrace_errors(roots, tmp_path, monkeypat
     assert "potrace" in str(exc.value)
 
 
+def test_raster_not_double_flipped(tmp_path, roots):
+    # two black rows: row 0 = top of image, row 7 = bottom
+    img = Image.new("L", (8, 8), 255)
+    px = img.load()
+    for x in range(8):
+        px[x, 0] = 0
+        px[x, 7] = 0
+    src = tmp_path / "rows.png"
+    img.save(src)
+    import re
+
+    for mode in ("threshold", "dither"):
+        res = prepare_job(roots, src, material="wood", thickness_mm=3.0, mode=mode, slug=mode)
+        gcode = (roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="ascii")
+        moves = [
+            (float(x), float(y))
+            for x, y in re.findall(r"G[01] X(-?\d+\.\d+) Y(-?\d+\.\d+)", gcode)
+            if (float(x), float(y)) != (0.0, 0.0)
+        ]
+        assert moves, f"no moves for {mode}"
+        ys = [y for _, y in moves]
+        # first scanline is pixel row 0 (top of image) → must be the HIGHEST Y on the bed
+        assert moves[0][1] == pytest.approx(max(ys)), f"{mode}: top row not at high Y"
+        assert min(ys) < max(ys)
+        # and the two rows are separated by ~7 pixel pitches (not collapsed/overlapping)
+        assert max(ys) - min(ys) > 5.0
+
+
 def test_estimate_time_includes_travel():
     fitted = [[(10.0, 0.0), (20.0, 0.0)]]
     est = estimate_time_s(fitted, 60.0, 1)

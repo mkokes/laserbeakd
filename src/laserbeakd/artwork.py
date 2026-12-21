@@ -628,8 +628,11 @@ def prepare_job(
         shutil.rmtree(job.path, ignore_errors=True)
         raise ArtworkError(f"failed to load artwork: {e}") from e
 
+    # raster_runs() already maps pixel row 0 to the top of the coordinate space, so
+    # raster scanlines must not be Y-flipped a second time (SVG/potrace are y-down and are).
+    raster_mode = resolved_mode in ("dither", "threshold")
     fitted, scale, (w_mm, h_mm) = fit_to_bed(
-        subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm
+        subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm, no_flip=raster_mode
     )
     power_s = min(float(preset.power_s), float(machine.s_scale.max))
     feed = min(float(preset.feed_mm_per_min), float(machine.feed_max_mm_per_min))

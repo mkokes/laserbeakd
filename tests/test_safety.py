@@ -431,6 +431,69 @@ def test_polling_get_status_mid_stream_does_not_trigger_watchdog(tmp_path):
     assert "# watchdog" not in ev
 
 
+# --------------------------------------------------------------------------- #
+# LBK-14: validation gaps, _homed cleared on soft reset
+# --------------------------------------------------------------------------- #
+def test_validate_stream_line_m1_fail_closed():
+    p = MachineProfile.from_dict(T1_PRO_DICT)
+    # S on G1/G0 moves is now capped
+    assert "exceeds $30" in validate_stream_line("G1 X10 Y10 S5000", p, True)
+    assert "exceeds $30" in validate_stream_line("G0 X10 Y10 S1001 F300", p, True)
+    assert validate_stream_line("G1 X10 Y10 S400 F300", p, True) is None
+    assert validate_stream_line("M3 S400", p, True) is None
+    assert validate_stream_line("M4 S400", p, True) is None
+    # arcs, relative mode, coordinate offsets, unknown codes all fail closed
+    for bad in (
+        "G2 X10 Y10 I5 J5",
+        "G3 X10 Y10 R5",
+        "G91",
+        "G92 X0 Y0",
+        "G10 L2 P1",
+        "G28",
+        "M30",
+        "M3X10",
+        "G1 X10 Y10 I5",
+    ):
+        v = validate_stream_line(bad, p, True)
+        assert v is not None, f"{bad} should be rejected"
+        assert "unrecognised" in v or "unsupported" in v
+
+
+def test_send_rejects_g91_relative_mode(tmp_path):
+    h = Harness(tmp_path)
+    d, s, job = h.start_stream(gcode="G21\nG90\nM3 S400\nG91\nG1 X10 Y10 F300\nM5\n")
+    d.wait_for_job(timeout=3)
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "GuardViolation"
+    assert any("G91" in e for e in result["errors"])
+    written = b"".join(h.fakes[-1].written)
+    assert b"G91" not in written
+    assert b"!" in written and b"M5\n" in written and b"\x18" in written
+
+
+def test_abort_and_watchdog_clear_homed(tmp_path):
+    h = Harness(tmp_path)
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    assert d.handle(s, "get_status", {})["homed"] is True
+    d.handle(s, "abort", {})
+    assert d.handle(s, "get_status", {})["homed"] is False
+    # after abort's soft reset a job cannot be sent until homed again
+    job = h.make_job()
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    assert "not homed" in exc.value.message
+    # watchdog path also clears homed
+    h2 = Harness(tmp_path / "wd", fake_kwargs={"error_on": "G1 X5 Y5 F300"})
+    d2, s2, job2 = h2.start_stream(gcode="G21\nG1 X5 Y5 F300\n")
+    d2.wait_for_job(timeout=3)
+    assert d2.handle(Session(actor="reader"), "get_status", {})["homed"] is False
+
+
 def test_audit_chain_direct(tmp_path):
     chain = AuditChain(tmp_path / "audit.jsonl")
     chain.append({"actor": "cli", "action": "a", "args": {}, "result": "ok"})

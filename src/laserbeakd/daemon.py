@@ -232,14 +232,20 @@ _SPEED_RE = re.compile(r"S(-?\d+(?:\.\d+)?)")
 _PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
 
 
+_MOVE_RE = re.compile(r"^(G0|G1)(?=\s|$|[XYZFS])")
+_LASER_ON_RE = re.compile(r"^M[34](?=\s|$|S)")
+# exact, parameter-less lines that are safe to pass through untouched
+_SAFE_STANDALONE = {"G21", "G90", "G17", "G94", "M5", "M9"}
+
+
 def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str | None:
-    """Per-line safety re-check in the send path. Returns a violation string, or None if safe."""
+    """Per-line safety re-check in the send path. Fails closed: only recognised lines pass."""
     s = line.strip()
     if not s or s.startswith(";"):
         return None
     if s.startswith(("$", "?")):
         return f"raw controller command not permitted in a job: {s!r}"
-    if s.startswith("M3") or s.startswith("M4"):
+    if _LASER_ON_RE.match(s):
         if profile.laser_mode != 1:
             return "laser-on line in a profile with $32 != 1"
         m = _SPEED_RE.search(s)
@@ -248,7 +254,7 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
         if not homed and profile.homing.require_homed:
             return "motion/laser line while not homed"
         return None
-    if s.startswith(("G0", "G1")):
+    if _MOVE_RE.match(s):
         if s in _PARK_LINES:
             return None
         if not homed and profile.homing.require_homed:
@@ -261,15 +267,19 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
             lo, hi = (lo_x, hi_x) if axis == "X" else (lo_y, hi_y)
             if v < lo - 1e-6 or v > hi + 1e-6:
                 return f"{axis}{val} outside envelope [{lo:g}, {hi:g}]"
+        m = _SPEED_RE.search(s)
+        if m and float(m.group(1)) > profile.s_scale.max:
+            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         m = _FEED_RE.search(s)
         if m and float(m.group(1)) > profile.feed_max_mm_per_min:
             return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
+        if re.search(r"[IJKR]", s):
+            return f"unsupported motion parameter in {s!r}"
         return None
-    if s in ("G21", "G90", "G17", "G94", "M5", "M9"):
+    if s in _SAFE_STANDALONE:
         return None
-    if s.startswith(("M", "G")):
-        return None
-    return f"unrecognised job line: {s!r}"
+    # fail closed: arcs (G2/G3), relative mode (G91), offsets (G92), anything unknown
+    return f"unrecognised or unsupported job line: {s!r}"
 
 
 @dataclass
@@ -913,6 +923,8 @@ class Daemon:
         self.audit("watchdog", "intervene", {"reason": reason, "line": offending}, "intervened")
         streamer = self._streamer
         if streamer is not None:
+            # soft reset wipes GRBL's position reference; require homing again
+            self._homed = False
             try:
                 # realtime feed hold is a single byte and always immediate
                 streamer.feed_hold()
@@ -1182,6 +1194,8 @@ class Daemon:
                 self._streamer.abort()
             except Exception:
                 pass
+            # abort ends in a soft reset → position reference lost, must re-home
+            self._homed = False
         self.audit(session.actor, "abort", {}, "ok")
         return {"aborted": True, "was_streaming": was_streaming}
 
