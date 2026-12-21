@@ -33,18 +33,27 @@ class _ThreadingServer(socketserver.ThreadingTCPServer):
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         session = Session(actor="rpc")
-        for raw in self.rfile:
-            line = raw.decode("utf-8", errors="replace").strip()
-            if not line:
-                continue
+        try:
+            for raw in self.rfile:
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    req = json.loads(line)
+                except json.JSONDecodeError:
+                    self._send(
+                        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+                    )
+                    continue
+                resp = dispatch_request(self.server.app.daemon, session, req)
+                if resp is not None:
+                    self._send(resp)
+        finally:
+            # a controlling client disappearing mid-job trips the watchdog
             try:
-                req = json.loads(line)
-            except json.JSONDecodeError:
-                self._send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
-                continue
-            resp = dispatch_request(self.server.app.daemon, session, req)
-            if resp is not None:
-                self._send(resp)
+                self.server.app.daemon.client_disconnected(session)
+            except Exception:
+                pass
 
     def _send(self, payload: dict) -> None:
         data = (json.dumps(payload, default=str) + "\n").encode("utf-8")

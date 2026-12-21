@@ -41,6 +41,10 @@ class FakeGrblSerial:
         state: str = "Idle",
         line_ending_mode: str = "lf",
         stall_after: int | None = None,
+        reply_delay: float = 0.0,
+        run_feed: float | None = None,
+        run_spindle: float = 0.0,
+        error_on: str | None = None,
     ):
         self.banner = banner
         self.producer = producer
@@ -54,6 +58,10 @@ class FakeGrblSerial:
         self.state = state
         self.line_ending_mode = line_ending_mode  # "lf" or "crlf-double-ok" (vendor quirk)
         self.stall_after = stall_after
+        self.reply_delay = reply_delay
+        self.run_feed = run_feed
+        self.run_spindle = run_spindle
+        self.error_on = error_on
         self.is_open = True
         self.timeout = 0.1
         self.closed = False
@@ -83,6 +91,12 @@ class FakeGrblSerial:
         self.is_open = False
 
     def readline(self) -> bytes:
+        with self._lock:
+            pending = bool(self._out)
+        if pending and self.reply_delay:
+            import time as _time
+
+            _time.sleep(self.reply_delay)
         with self._lock:
             if not self._out:
                 return b""
@@ -143,7 +157,12 @@ class FakeGrblSerial:
     def _status_line(self) -> str:
         if self.state in ("Run", "Hold", "Idle"):
             coords = "0.000,0.000,0.000"
-            return f"<{self.state}|WPos:{coords}|FS:{0 if self.state == 'Idle' else self.settings.get('110', 0)},0|Pn:XYZ>"
+            if self.state == "Idle":
+                feed, spindle = 0, 0
+            else:
+                feed = self.run_feed if self.run_feed is not None else self.settings.get("110", 0)
+                spindle = self.run_spindle
+            return f"<{self.state}|WPos:{coords}|FS:{feed},{spindle}|Pn:XYZ>"
         return f"<{self.state}>"
 
     def _process(self, line: str) -> None:
@@ -157,6 +176,9 @@ class FakeGrblSerial:
             self._emit("ok")
             return
         self._line_count += 1
+        if self.error_on is not None and cmd == self.error_on:
+            self._emit("error:20")
+            return
         if cmd == "$I":
             self._emit(f"[PRODUCER:{self.producer}]")
             self._emit(f"[VER:{self.version}]")

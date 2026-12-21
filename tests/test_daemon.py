@@ -21,10 +21,13 @@ class Harness:
         self.store.seed_defaults()
         self.fakes = []
         fake_kwargs = fake_kwargs or {}
+        self.error_on = None
 
         def factory(**kwargs):
             kw = dict(boot_noise=[])
             kw.update(fake_kwargs)
+            if self.error_on:
+                kw["error_on"] = self.error_on
             f = FakeGrblSerial(**kw)
             self.fakes.append(f)
             return f
@@ -360,11 +363,12 @@ def test_rpc_rejects_concurrent_send_over_socket(tmp_path):
 
 
 def test_error_state_on_device_error(h):
+    h.error_on = "G1 X5 Y5 F300"
     d = h.daemon
     s = h.machine_session()
     d.handle(s, "attach", {"port": "FAKE0"})
     d.handle(s, "home", {})
-    job = h.make_job(gcode="G21\nNOTACOMMAND\nG0 X1 Y1\n")
+    job = h.make_job(gcode="G21\nG1 X5 Y5 F300\nG0 X1 Y1\n")
     d.handle(s, "arm_job", {"job_id": job.job_id})
     token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
     d.handle(s, "send", {"job_id": job.job_id, "token": token})

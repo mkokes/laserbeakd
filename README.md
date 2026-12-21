@@ -66,7 +66,14 @@ Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_mac
 Sessions start at access level `read`; `grant_access` raises to `design` or `machine` for
 that connection. `send` consumes a single-use grant bound to `job_id`; `set_profile`
 consumes a single-use grant bound to the exact `$n` delta. `abort` works at any level.
-A per-machine slot lock refuses concurrent sends. `audit.jsonl` records gated actions.
+A per-machine slot lock refuses concurrent sends.
+
+Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
+grants are single-use and expire; every streamed line is re-checked for the envelope,
+S/F caps and homed-before-move; a stopped-sender watchdog (client disconnect, `ok`
+timeout, or status showing beam-on with no motion) does feed-hold → M5 → soft reset and
+records the offending line; `frame` is a beam-off G0 trace; there is no standalone
+fire/laser-on tool. `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
 
 ## Artwork pipeline
 

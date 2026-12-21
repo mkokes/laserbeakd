@@ -8,7 +8,9 @@ the full safety gate (LBK-7) plugs in without changing the call surface.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import threading
 import time
 import uuid
@@ -53,6 +55,7 @@ TOOL_LEVELS: dict[str, str] = {
     "set_profile": "design",
     "attach": "design",
     "home": "machine",
+    "frame": "machine",
     "send": "machine",
 }
 
@@ -81,39 +84,192 @@ class Session:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     level: str = "read"
     actor: str = "rpc"
+    granted_at: float = 0.0
 
     def has_level(self, required: str) -> bool:
         return LEVELS.get(self.level, 0) >= LEVELS.get(required, 0)
 
 
-class TokenStore:
-    """Single-use grants bound to an exact scope (e.g. `$n` delta, job_id)."""
+# Tools that never move or fire — safe at any level; abort is always live.
+ALWAYS_ALLOWED = {"abort", "ping"}
+# Names that must never exist as tools ("fire is never a standalone tool").
+FORBIDDEN_TOOL_NAMES = (
+    "fire",
+    "test_fire",
+    "laser_on",
+    "laseron",
+    "jog_with_power",
+    "beam_on",
+    "pwm_test",
+)
 
-    def __init__(self) -> None:
+
+class TokenStore:
+    """Single-use grants bound to an exact scope (e.g. `$n` delta, job_id), with expiry."""
+
+    def __init__(self, clock: Callable[[], float] | None = None) -> None:
         self._tokens: dict[str, dict] = {}
         self._lock = threading.Lock()
+        self._clock = clock or time.time
 
     @staticmethod
     def _scope_key(kind: str, scope: Any) -> str:
         return json.dumps({"kind": kind, "scope": scope}, sort_keys=True, separators=(",", ":"))
 
-    def mint(self, kind: str, scope: Any) -> str:
+    def mint(self, kind: str, scope: Any, ttl_s: float | None = None) -> str:
         token = uuid.uuid4().hex
+        now = self._clock()
         with self._lock:
-            self._tokens[token] = {"kind": kind, "scope": scope}
+            self._tokens[token] = {
+                "kind": kind,
+                "scope": scope,
+                "expires_at": (now + ttl_s) if ttl_s is not None else None,
+            }
         return token
 
     def consume(self, token: str | None, kind: str, scope: Any) -> bool:
         if not token:
             return False
+        now = self._clock()
         with self._lock:
             rec = self._tokens.get(token)
-            if rec is None or rec["kind"] != kind:
+            if rec is None:
+                return False
+            expires_at = rec.get("expires_at")
+            if expires_at is not None and now > expires_at:
+                del self._tokens[token]
+                return False
+            if rec["kind"] != kind:
                 return False
             if self._scope_key(kind, rec["scope"]) != self._scope_key(kind, scope):
                 return False
             del self._tokens[token]
             return True
+
+
+GENESIS_HASH = "0" * 64
+
+
+class AuditChain:
+    """Append-only, hash-chained audit log (`audit.jsonl`)."""
+
+    def __init__(self, path: Path, clock: Callable[[], float] | None = None):
+        self.path = path
+        self._lock = threading.Lock()
+        self._clock = clock or time.time
+        self._seq, self._prev_hash = self._load_tail()
+
+    def _load_tail(self) -> tuple[int, str]:
+        if not self.path.is_file():
+            return 0, GENESIS_HASH
+        last = None
+        for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.strip():
+                last = line
+        if last is None:
+            return 0, GENESIS_HASH
+        try:
+            rec = json.loads(last)
+            return int(rec.get("seq", 0)), str(rec.get("hash", GENESIS_HASH))
+        except (ValueError, TypeError):
+            return 0, GENESIS_HASH
+
+    @staticmethod
+    def _hash_record(prev_hash: str, body: dict) -> str:
+        payload = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256((prev_hash + payload).encode("utf-8")).hexdigest()
+
+    def append(self, record: dict) -> dict:
+        with self._lock:
+            seq = self._seq + 1
+            prev = self._prev_hash
+            body = {
+                "seq": seq,
+                "ts": self._clock(),
+                "actor": record.get("actor"),
+                "action": record.get("action"),
+                "args": record.get("args"),
+                "result": record.get("result"),
+                "token": record.get("token"),
+                "prev_hash": prev,
+            }
+            body["hash"] = self._hash_record(prev, body)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(body, sort_keys=True, default=str) + "\n")
+            self._seq, self._prev_hash = seq, body["hash"]
+            return body
+
+
+def verify_audit_chain(path: Path) -> tuple[bool, str]:
+    """Verify an audit.jsonl file: seq monotonic, prev_hash links, hash recomputes."""
+    if not path.is_file():
+        return False, "missing"
+    prev = GENESIS_HASH
+    expected_seq = 1
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            return False, f"line {n}: not JSON"
+        body = {k: rec.get(k) for k in ("seq", "ts", "actor", "action", "args", "result", "token", "prev_hash")}
+        if rec.get("prev_hash") != prev:
+            return False, f"line {n}: prev_hash mismatch"
+        if rec.get("seq") != expected_seq:
+            return False, f"line {n}: seq mismatch"
+        if rec.get("hash") != AuditChain._hash_record(prev, body):
+            return False, f"line {n}: hash mismatch"
+        prev = rec["hash"]
+        expected_seq += 1
+    return True, "ok"
+
+
+_COORD_RE = re.compile(r"([XY])(-?\d+(?:\.\d+)?)")
+_FEED_RE = re.compile(r"F(-?\d+(?:\.\d+)?)")
+_SPEED_RE = re.compile(r"S(-?\d+(?:\.\d+)?)")
+_PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
+
+
+def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str | None:
+    """Per-line safety re-check in the send path. Returns a violation string, or None if safe."""
+    s = line.strip()
+    if not s or s.startswith(";"):
+        return None
+    if s.startswith(("$", "?")):
+        return f"raw controller command not permitted in a job: {s!r}"
+    if s.startswith("M3") or s.startswith("M4"):
+        if profile.laser_mode != 1:
+            return "laser-on line in a profile with $32 != 1"
+        m = _SPEED_RE.search(s)
+        if m and float(m.group(1)) > profile.s_scale.max:
+            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if not homed and profile.homing.require_homed:
+            return "motion/laser line while not homed"
+        return None
+    if s.startswith(("G0", "G1")):
+        if s in _PARK_LINES:
+            return None
+        if not homed and profile.homing.require_homed:
+            return f"move line while not homed: {s!r}"
+        wa = profile.work_area
+        lo_x, hi_x = wa.margin_mm, wa.x - wa.margin_mm
+        lo_y, hi_y = wa.margin_mm, wa.y - wa.margin_mm
+        for axis, val in _COORD_RE.findall(s):
+            v = float(val)
+            lo, hi = (lo_x, hi_x) if axis == "X" else (lo_y, hi_y)
+            if v < lo - 1e-6 or v > hi + 1e-6:
+                return f"{axis}{val} outside envelope [{lo:g}, {hi:g}]"
+        m = _FEED_RE.search(s)
+        if m and float(m.group(1)) > profile.feed_max_mm_per_min:
+            return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
+        return None
+    if s in ("G21", "G90", "G17", "G94", "M5", "M9"):
+        return None
+    if s.startswith(("M", "G")):
+        return None
+    return f"unrecognised job line: {s!r}"
 
 
 @dataclass
@@ -155,12 +311,22 @@ class Daemon:
         settle: float = 0.05,
         stream_timeout: float = 5.0,
         audit_hooks: list[Callable[[dict], None]] | None = None,
+        clock: Callable[[], float] | None = None,
+        session_idle_timeout: float = 1800.0,
+        token_ttl: float = 300.0,
+        watchdog_interval: float = 0.2,
+        watchdog_no_motion_s: float = 2.0,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
         self.serial_factory = serial_factory or _default_factory
         self.settle = settle
         self.stream_timeout = stream_timeout
+        self._clock = clock or time.time
+        self.session_idle_timeout = session_idle_timeout
+        self.token_ttl = token_ttl
+        self.watchdog_interval = watchdog_interval
+        self.watchdog_no_motion_s = watchdog_no_motion_s
         self._state = "idle"
         self._state_lock = threading.RLock()
         self._job: JobProgress | None = None
@@ -174,10 +340,19 @@ class Daemon:
         self._last_machine_status: dict | None = None
         self._slots: dict[str, threading.Lock] = {}
         self._slots_lock = threading.Lock()
-        self.tokens = TokenStore()
+        self.tokens = TokenStore(clock=self._clock)
         self.audit_hooks: list[Callable[[dict], None]] = list(audit_hooks or [])
         self.audit_log = self.roots.logs_dir / "audit.jsonl"
+        self._audit_chain = AuditChain(self.audit_log, clock=self._clock)
         self._closed = False
+        self._stream_lock = threading.Lock()
+        self._job_controller: str | None = None
+        self._watchdog_reason: str | None = None
+        self._watchdog_offending: str | None = None
+        self._current_line: str | None = None
+        self._last_sent_line: str | None = None
+        self._watchdog_stop = threading.Event()
+        self._watchdog_thread: threading.Thread | None = None
 
     # ------------------------------------------------------------------ #
     # public state helpers
@@ -207,7 +382,7 @@ class Daemon:
     # ------------------------------------------------------------------ #
     def audit(self, actor: str, action: str, args: Any, result: Any, token: str | None = None) -> None:
         rec = {
-            "ts": time.time(),
+            "ts": self._clock(),
             "actor": actor,
             "action": action,
             "args": args,
@@ -220,9 +395,7 @@ class Daemon:
             except Exception:
                 pass
         try:
-            self.roots.logs_dir.mkdir(parents=True, exist_ok=True)
-            with self.audit_log.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, default=str, sort_keys=True) + "\n")
+            self._audit_chain.append(rec)
         except OSError:
             pass
 
@@ -279,7 +452,18 @@ class Daemon:
     # ------------------------------------------------------------------ #
     # authorization
     # ------------------------------------------------------------------ #
+    def _refresh_session(self, session: Session) -> None:
+        """Expire elevated session levels after the idle timeout."""
+        if session.level != "read" and self.session_idle_timeout > 0:
+            if self._clock() - session.granted_at > self.session_idle_timeout:
+                old = session.level
+                session.level = "read"
+                session.granted_at = 0.0
+                self.audit(session.actor, "session_expired", {"from": old, "to": "read"}, "expired")
+
     def _authorize(self, session: Session, method: str, token: str | None = None) -> str:
+        if method in ALWAYS_ALLOWED:
+            return "any"
         required = TOOL_LEVELS.get(method, "machine")
         if not session.has_level(required):
             self.audit(session.actor, method, {"level": session.level}, "denied:level")
@@ -300,6 +484,7 @@ class Daemon:
         handler = getattr(self, f"rpc_{method}", None)
         if handler is None:
             raise RpcError(-32601, f"method not found: {method}")
+        self._refresh_session(session)
         # `abort` is always live at any level; everything else is level-checked.
         if method == "abort":
             return handler(session, params)
@@ -507,6 +692,7 @@ class Daemon:
             raise RpcError(ERR_PARAMS, f"level must be one of {sorted(LEVELS)}")
         old = session.level
         session.level = level
+        session.granted_at = self._clock()
         self.audit(session.actor, "grant_access", {"from": old, "to": level}, "ok")
         return {"level": session.level, "session_id": session.id}
 
@@ -519,9 +705,11 @@ class Daemon:
             raise RpcError(ERR_PARAMS, "send grant scope requires job_id")
         if kind == "set_profile":
             scope = self._normalize_delta_scope(scope)
-        token = self.tokens.mint(kind, scope)
-        self.audit(session.actor, "mint_grant", {"kind": kind, "scope": scope}, "ok")
-        return {"token": token, "kind": kind, "scope": scope}
+        ttl = params.get("ttl_s", self.token_ttl)
+        ttl = None if ttl is None else float(ttl)
+        token = self.tokens.mint(kind, scope, ttl_s=ttl)
+        self.audit(session.actor, "mint_grant", {"kind": kind, "scope": scope, "ttl_s": ttl}, "ok")
+        return {"token": token, "kind": kind, "scope": scope, "ttl_s": ttl}
 
     @staticmethod
     def _normalize_delta_scope(scope: dict) -> dict:
@@ -591,6 +779,47 @@ class Daemon:
         self.audit(session.actor, "home", {}, "ok")
         return {"homed": True}
 
+    def rpc_frame(self, session: Session, params: dict) -> dict:
+        """Beam-off bounding-box trace (G0 moves only — never turns the laser on)."""
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        try:
+            folder = open_job(self.roots, job_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        result = folder.read_result() or {}
+        profile = self._active_profile()
+        wa = profile.work_area
+        bbox = result.get("bbox") or {}
+        x0 = bbox.get("x_min", wa.margin_mm)
+        y0 = bbox.get("y_min", wa.margin_mm)
+        x1 = bbox.get("x_max", wa.x - wa.margin_mm)
+        y1 = bbox.get("y_max", wa.y - wa.margin_mm)
+        lines = [
+            "G21",
+            "G90",
+            "M5",
+            f"G0 X{x0:.3f} Y{y0:.3f}",
+            f"G0 X{x1:.3f} Y{y0:.3f}",
+            f"G0 X{x1:.3f} Y{y1:.3f}",
+            f"G0 X{x0:.3f} Y{y1:.3f}",
+            f"G0 X{x0:.3f} Y{y0:.3f}",
+            "G0 X0.000 Y0.000",
+        ]
+        for line in lines:
+            violation = validate_stream_line(line, profile, self._homed)
+            if violation:
+                raise RpcError(ERR_STATE, f"frame refused: {violation}")
+        streamer = self._require_streamer()
+        try:
+            for line in lines:
+                streamer.send_line(line)
+        except (GrblDeviceError, GrblTimeout) as e:
+            raise RpcError(ERR_DEVICE, str(e)) from e
+        self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
+        return {"job_id": job_id, "lines": lines, "laser_on": False}
+
     def rpc_send(self, session: Session, params: dict) -> dict:
         job_id = params.get("job_id")
         token = params.get("token")
@@ -616,18 +845,24 @@ class Daemon:
             folder = self._job_folder or open_job(self.roots, job_id)
             lines = self._read_gcode(folder.gcode_path)
             self._aborted = False
+            self._watchdog_reason = None
+            self._job_controller = session.id
+            self._current_line = None
+            self._last_sent_line = None
             self._job.state = "streaming"
             self._job.lines_done = 0
             self._job.percent = 0.0
-            self._job.started_at = time.time()
+            self._job.started_at = self._clock()
             self._job.errors = []
             self._set_state("streaming")
+            self._watchdog_stop = threading.Event()
             self._stream_thread = threading.Thread(
                 target=self._stream_worker,
-                args=(machine_id, folder, lines, lock),
+                args=(machine_id, folder, lines, lock, profile),
                 name=f"laserbeakd-stream-{job_id}",
                 daemon=True,
             )
+            self._watchdog_thread = None
             self._stream_thread.start()
         except Exception:
             lock.release()
@@ -636,8 +871,72 @@ class Daemon:
         self.audit(session.actor, "send", {"job_id": job_id}, "started", token)
         return {"job_id": job_id, "started": True, "lines_total": len(lines)}
 
+    # ------------------------------------------------------------------ #
+    # stopped-sender watchdog
+    # ------------------------------------------------------------------ #
+    def client_disconnected(self, session: Session) -> None:
+        """Called by the RPC server when a client connection closes mid-job."""
+        if (
+            self._state == "streaming"
+            and self._job_controller is not None
+            and session.id == self._job_controller
+            and self._watchdog_reason is None
+        ):
+            self._trigger_watchdog("client_disconnected")
+
+    def _trigger_watchdog(self, reason: str) -> None:
+        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line."""
+        if self._watchdog_reason is not None:
+            return
+        self._watchdog_reason = reason
+        offending = self._current_line or self._last_sent_line
+        self._watchdog_offending = offending
+        self.audit("watchdog", "intervene", {"reason": reason, "line": offending}, "intervened")
+        streamer = self._streamer
+        if streamer is not None:
+            try:
+                streamer.feed_hold()
+                time.sleep(0.02)
+                try:
+                    streamer.send_line("M5")
+                except (GrblDeviceError, GrblTimeout, OSError):
+                    pass
+                try:
+                    streamer.soft_reset()
+                except OSError:
+                    pass
+            except Exception:
+                pass
+    def _watchdog_poll(
+        self,
+        streamer: GrblStreamer,
+        state: dict,
+    ) -> str | None:
+        """Poll `?` between lines; return a watchdog reason if beam is on without motion."""
+        now = time.monotonic()
+        try:
+            st = streamer.request_status()
+        except (GrblTimeout, GrblDeviceError, OSError):
+            return None
+        if not st:
+            return None
+        pos = tuple(st.get("wpos") or st.get("mpos") or [])
+        if pos != state.get("last_pos"):
+            state["last_pos"] = pos
+            state["last_motion_at"] = now
+            return None
+        laser_on = bool(st.get("spindle"))
+        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
+            return "laser_on_no_motion"
+        return None
+
     def _stream_worker(
-        self, machine_id: str, folder: JobFolder, lines: list[str], lock: threading.Lock
+        self,
+        machine_id: str,
+        folder: JobFolder,
+        lines: list[str],
+        lock: threading.Lock,
+        profile: MachineProfile,
     ) -> None:
         streamer = self._streamer
         assert streamer is not None and self._job is not None
@@ -646,15 +945,39 @@ class Daemon:
         lines_ok = 0
         errors: list[str] = []
         end_state = "Idle"
+        aborted = False
+        wd_state: dict = {"last_pos": None, "last_motion_at": time.monotonic(), "last_poll": 0.0}
         try:
             with folder.evidence_path.open("w", encoding="utf-8") as ev:
                 ev.write(f"# job {job.job_id} machine {machine_id} lines {len(lines)}\n")
                 for i, line in enumerate(lines):
                     if self._aborted:
+                        aborted = True
                         end_state = "Aborted"
                         ev.write("# abort requested; stream stopped\n")
                         break
+                    if self._watchdog_reason:
+                        end_state = "Watchdog"
+                        break
+                    # between-line status poll: beam on (S > 0) with no motion for N seconds?
+                    if time.monotonic() - wd_state["last_poll"] >= self.watchdog_interval:
+                        wd_state["last_poll"] = time.monotonic()
+                        reason = self._watchdog_poll(streamer, wd_state)
+                        if reason:
+                            self._trigger_watchdog(reason)
+                            end_state = "Watchdog"
+                            break
+                    # per-line safety gate: envelope clamp, S/F caps, homed-before-move
+                    violation = validate_stream_line(line, profile, self._homed)
+                    if violation is not None:
+                        msg = f"guard violation: {violation}"
+                        errors.append(msg)
+                        job.errors = errors
+                        ev.write(f"! {line}\n< {msg}\n")
+                        end_state = "GuardViolation"
+                        break
                     ev.write(f"> {line}\n")
+                    self._current_line = line
                     try:
                         streamer.send_line(line)
                     except GrblDeviceError as e:
@@ -663,46 +986,65 @@ class Daemon:
                         end_state = "Alarm" if "ALARM" in msg else "Error"
                         ev.write(f"< {msg}\n")
                         job.errors = errors
+                        self._current_line = None
                         break
                     except GrblTimeout as e:
                         msg = f"timeout: {e}"
                         errors.append(msg)
-                        end_state = "Timeout"
-                        ev.write(f"< {msg}\n")
                         job.errors = errors
+                        ev.write(f"< {msg}\n")
+                        self._trigger_watchdog("ok_timeout")
+                        end_state = "Watchdog"
+                        self._current_line = None
                         break
                     lines_ok += 1
                     ev.write("ok\n")
+                    self._last_sent_line = line
+                    self._current_line = None
                     job.lines_done = i + 1
                     job.percent = round(100.0 * (i + 1) / max(len(lines), 1), 1)
                 duration = time.monotonic() - start
                 if self._aborted:
+                    aborted = True
                     end_state = "Aborted"
                     ev.write("# abort requested; stream stopped\n")
-                if self._aborted:
+                if self._watchdog_reason:
+                    end_state = "Watchdog"
+                    offending = self._watchdog_offending
+                    ev.write(
+                        f"# watchdog: {self._watchdog_reason} offending_line="
+                        f"{offending if offending is not None else '<none>'}\n"
+                    )
+                    ev.write("# watchdog: feed hold -> M5 -> soft reset\n")
+                if aborted:
                     job.state = "aborted"
-                elif errors:
+                elif self._watchdog_reason or errors:
                     job.state = "error"
                 else:
                     job.state = "done"
                 job.end_state = end_state
-                job.finished_at = time.time()
+                job.finished_at = self._clock()
                 ev.write(
                     f"# done lines_ok={lines_ok} lines_total={len(lines)} errors={len(errors)} "
                     f"duration_s={duration:.2f} end_state={end_state}\n"
                 )
         finally:
             duration = time.monotonic() - start
+            self._watchdog_stop.set()
+            wt = self._watchdog_thread
+            if wt is not None and wt is not threading.current_thread():
+                wt.join(timeout=1.0)
             if self._aborted:
                 end_state = "Aborted"
                 job.state = "aborted"
                 self._set_state("idle")
-            elif errors:
+            elif self._watchdog_reason or errors:
                 job.state = "error"
                 self._set_state("error")
             else:
                 job.state = "done"
                 self._set_state("idle")
+            self._current_line = None
             result = folder.read_result() or {}
             result.update(
                 {
