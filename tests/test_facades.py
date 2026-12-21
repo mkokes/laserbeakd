@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 import urllib.request
 
 import pytest
@@ -287,3 +288,75 @@ def test_readme_documents_hermes_mcp_add():
 
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
     assert "hermes mcp add laserbeak -- python -m laserbeakd.mcp" in readme
+
+
+# --------------------------------------------------------------------------- #
+# LBK-12: abrupt client reset must not raise / print traceback
+# --------------------------------------------------------------------------- #
+def test_rpc_abrupt_reset_handled_cleanly(tmp_path, monkeypatch):
+    import socket
+    import struct
+    import time
+
+    import laserbeakd.rpc as rpc_mod
+
+    env = FakeDaemonEnv(tmp_path)
+    ended: list[tuple[str, str]] = []
+    orig_end = env.daemon.end_session
+
+    def spy_end(session):
+        before = session.level
+        orig_end(session)
+        ended.append((before, session.level))
+
+    env.daemon.end_session = spy_end
+    app_errors: list[str] = []
+    monkeypatch.setattr(
+        rpc_mod._ThreadingServer,
+        "handle_error",
+        lambda self, request, client_address: app_errors.append(repr(sys.exc_info()[1])),
+        raising=False,
+    )
+
+    server = DaemonServer(env.daemon, port=0)
+    info = server.start()
+    try:
+        # client elevates to machine, then dies abruptly with a TCP RST (SO_LINGER 0)
+        sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=5)
+        fh = sock.makefile("rwb")
+        req = {"jsonrpc": "2.0", "id": 1, "method": "grant_access", "params": {"level": "machine"}}
+        fh.write((json.dumps(req) + "\n").encode())
+        fh.flush()
+        resp = json.loads(fh.readline())
+        assert resp["result"]["level"] == "machine"
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        fh.close()
+        sock.close()  # RST, not FIN
+
+        deadline = time.time() + 3
+        while time.time() < deadline and not ended:
+            time.sleep(0.02)
+        assert ended, "server did not run end_session on abrupt reset"
+        assert ended[0] == ("machine", "read")  # elevated level dropped cleanly
+        assert app_errors == [], f"unhandled handler error: {app_errors}"
+
+        # server still healthy for a new client (no traceback in server thread)
+        with DaemonClient("127.0.0.1", info["port"], timeout=5) as c:
+            assert c.call("ping")["pong"] is True
+    finally:
+        server.stop()
+
+
+def test_end_session_triggers_watchdog_for_controlling_client(tmp_path):
+    env = FakeDaemonEnv(tmp_path)
+    d = env.daemon
+    s = Session(actor="rpc", level="machine", granted_at=123.0)
+    d._job_controller = s.id
+    d._set_state("streaming")
+    reasons: list[str] = []
+    orig = d._trigger_watchdog
+    d._trigger_watchdog = lambda reason: reasons.append(reason)
+    d.end_session(s)
+    d._trigger_watchdog = orig
+    assert reasons == ["client_disconnected"]
+    assert s.level == "read" and s.granted_at == 0.0

@@ -29,29 +29,50 @@ class _ThreadingServer(socketserver.ThreadingTCPServer):
         self.app = app
         super().__init__(addr, handler)
 
+    def handle_error(self, request, client_address) -> None:
+        # Connection teardown races (reset/abort/broken pipe) are routine, never tracebacks.
+        import sys
+
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (*_DISCONNECT_ERRORS, OSError)):
+            return
+        super().handle_error(request, client_address)
+
+
+# Socket errors that mean "the client went away" (Windows raises Reset on abrupt close).
+_DISCONNECT_ERRORS = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError)
+
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         session = Session(actor="rpc")
         try:
-            for raw in self.rfile:
-                line = raw.decode("utf-8", errors="replace").strip()
-                if not line:
-                    continue
-                try:
-                    req = json.loads(line)
-                except json.JSONDecodeError:
-                    self._send(
-                        {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
-                    )
-                    continue
-                resp = dispatch_request(self.server.app.daemon, session, req)
-                if resp is not None:
-                    self._send(resp)
-        finally:
-            # a controlling client disappearing mid-job trips the watchdog
             try:
-                self.server.app.daemon.client_disconnected(session)
+                for raw in self.rfile:
+                    line = raw.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        req = json.loads(line)
+                    except json.JSONDecodeError:
+                        self._send(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": None,
+                                "error": {"code": -32700, "message": "parse error"},
+                            }
+                        )
+                        continue
+                    resp = dispatch_request(self.server.app.daemon, session, req)
+                    if resp is not None:
+                        self._send(resp)
+            except _DISCONNECT_ERRORS:
+                # abrupt reset (ECONNRESET / WinError 10054) → same clean path as EOF
+                pass
+        finally:
+            # a controlling client disappearing mid-job trips the watchdog; drop session state
+            try:
+                self.server.app.daemon.end_session(session)
             except Exception:
                 pass
 
@@ -60,7 +81,7 @@ class _Handler(socketserver.StreamRequestHandler):
         try:
             self.wfile.write(data)
             self.wfile.flush()
-        except OSError:
+        except (*_DISCONNECT_ERRORS, OSError):
             pass
 
 

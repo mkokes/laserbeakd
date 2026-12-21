@@ -874,6 +874,21 @@ class Daemon:
     # ------------------------------------------------------------------ #
     # stopped-sender watchdog
     # ------------------------------------------------------------------ #
+    def end_session(self, session: Session) -> None:
+        """Clean up a client session on disconnect (EOF or abrupt reset).
+
+        Drops its elevated access level and in-flight controller state; if it was the
+        controlling client of a streaming job the watchdog path runs.
+        """
+        try:
+            session.level = "read"
+            session.granted_at = 0.0
+            self.client_disconnected(session)
+        except Exception:
+            pass
+        if self._job_controller == session.id and self._state != "streaming":
+            self._job_controller = None
+
     def client_disconnected(self, session: Session) -> None:
         """Called by the RPC server when a client connection closes mid-job."""
         if (
