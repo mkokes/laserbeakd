@@ -59,6 +59,13 @@ WOOD_DICT: dict = {
     "power_s": 400,
     "feed_mm_per_min": 300,
     "passes": 1,
+    "thickness_mm": 3.0,
+    "match": {
+        "material": "wood",
+        "thickness_mm": 3.0,
+        "machine": "hanboost-t1-pro",
+        "head": None,
+    },
     "note": "measured on T1 Pro; ~0.08 J/mm reads dark, 0.04 clean",
 }
 

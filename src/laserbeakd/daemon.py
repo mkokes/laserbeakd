@@ -424,6 +424,50 @@ class Daemon:
             "materials": [m.to_dict() for m in self.store.list_materials()],
         }
 
+    def rpc_prepare_job(self, session: Session, params: dict) -> dict:
+        from laserbeakd import artwork
+
+        source = params.get("source")
+        if not source:
+            raise RpcError(ERR_PARAMS, "source path is required")
+        try:
+            result = artwork.prepare_job(
+                self.roots,
+                source,
+                store=self.store,
+                machine_id=params.get("machine_id"),
+                material=params.get("material") or "wood",
+                material_id=params.get("material_id"),
+                thickness_mm=params.get("thickness_mm"),
+                size_mm=params.get("size_mm"),
+                mode=params.get("mode"),
+                threshold=int(params.get("threshold", 128)),
+                min_dot_mm=float(params.get("min_dot_mm", artwork.DEFAULT_MIN_DOT_MM)),
+                slug=params.get("slug"),
+            )
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
+        job_id = result["job_id"]
+        try:
+            prog = self.arm_job(job_id)
+        except RpcError:
+            raise
+        self.audit(session.actor, "prepare_job", {"source": str(source)}, {"job_id": job_id})
+        out = dict(result)
+        out["armed"] = prog.to_dict()
+        return out
+
+    def rpc_preview(self, session: Session, params: dict) -> dict:
+        from laserbeakd import artwork
+
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        try:
+            return artwork.preview_job(self.roots, job_id)
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+
     def rpc_attach(self, session: Session, params: dict) -> dict:
         port = params.get("port")
         if not port:

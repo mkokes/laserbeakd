@@ -250,6 +250,8 @@ class MaterialPreset:
     feed_mm_per_min: float
     passes: int = 1
     note: str = ""
+    thickness_mm: float | None = None
+    match: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, d: dict) -> MaterialPreset:
@@ -258,6 +260,22 @@ class MaterialPreset:
         sv = _req(d, "schema_version", int, "material")
         if sv != 1:
             raise ValidationError(f"material schema_version: unsupported {sv}")
+        thickness = d.get("thickness_mm")
+        if thickness is not None:
+            if isinstance(thickness, bool) or not isinstance(thickness, (int, float)):
+                raise ValidationError("material thickness_mm: must be numeric or null")
+            if thickness < 0:
+                raise ValidationError("material thickness_mm: must be >= 0")
+        match = d.get("match", {}) or {}
+        if not isinstance(match, dict):
+            raise ValidationError("material match: must be an object")
+        for k in ("material", "machine", "head"):
+            v = match.get(k)
+            if v is not None and not isinstance(v, str):
+                raise ValidationError(f"material match.{k}: must be a string or null")
+        mt = match.get("thickness_mm")
+        if mt is not None and (isinstance(mt, bool) or not isinstance(mt, (int, float))):
+            raise ValidationError("material match.thickness_mm: must be numeric or null")
         m = cls(
             schema_version=sv,
             id=_check_id(_req(d, "id", str, "material"), "material"),
@@ -265,6 +283,8 @@ class MaterialPreset:
             feed_mm_per_min=_req(d, "feed_mm_per_min", (int, float), "material"),
             passes=_req(d, "passes", int, "material"),
             note=d.get("note", ""),
+            thickness_mm=thickness,
+            match=dict(match),
         )
         if m.power_s < 0:
             raise ValidationError("material power_s: must be >= 0")
@@ -275,7 +295,7 @@ class MaterialPreset:
         return m
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "schema_version": self.schema_version,
             "id": self.id,
             "power_s": self.power_s,
@@ -283,6 +303,60 @@ class MaterialPreset:
             "passes": self.passes,
             "note": self.note,
         }
+        if self.thickness_mm is not None:
+            out["thickness_mm"] = self.thickness_mm
+        if self.match:
+            out["match"] = dict(self.match)
+        return out
+
+    def match_material(self) -> str | None:
+        return self.match.get("material")
+
+
+def select_material(
+    materials: list[MaterialPreset],
+    *,
+    material: str | None = None,
+    thickness_mm: float | None = None,
+    machine_id: str | None = None,
+    head: str | None = None,
+    thickness_tolerance_mm: float = 0.5,
+) -> MaterialPreset | None:
+    """Pick the best preset by match keys (material/thickness/machine/head).
+
+    `machine=None` and `head=None` in a preset are wildcards. Ties prefer the preset with
+    the closest thickness match, then the most specific match, then preset id order.
+    """
+    ranked: list[tuple[int, float, int, str, MaterialPreset]] = []
+    for m in materials:
+        mm = dict(m.match or {})
+        pm = mm.get("material") or (m.id if material is None else None)
+        if material and (pm or "").lower() != material.lower():
+            continue
+        pmac = mm.get("machine")
+        if machine_id and pmac and pmac != machine_id:
+            continue
+        phead = mm.get("head")
+        if head and phead and phead != head:
+            continue
+        if head is None and phead:
+            continue
+        pth = mm.get("thickness_mm", m.thickness_mm)
+        if thickness_mm is not None:
+            if pth is None:
+                continue
+            delta = abs(float(pth) - float(thickness_mm))
+            if delta > thickness_tolerance_mm:
+                continue
+        else:
+            delta = 0.0
+        specificity = sum(1 for k in ("material", "thickness_mm", "machine", "head") if mm.get(k) is not None)
+        ranked.append((specificity, -delta, len(ranked), m.id, m))
+    if not ranked:
+        return None
+    # highest specificity, then smallest thickness delta (stored negated), then insertion order
+    ranked.sort(key=lambda r: (-r[0], -r[1], r[2]))
+    return ranked[0][4]
 
 
 def load_json(path: Path) -> dict:

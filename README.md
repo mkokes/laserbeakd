@@ -68,6 +68,17 @@ that connection. `send` consumes a single-use grant bound to `job_id`; `set_prof
 consumes a single-use grant bound to the exact `$n` delta. `abort` works at any level.
 A per-machine slot lock refuses concurrent sends. `audit.jsonl` records gated actions.
 
+## Artwork pipeline
+
+`prepare_job` turns an SVG or raster image into fitted G-code + `preview.png` + `result.json`:
+SVG is parsed/flattened/fitted (Y-flipped for bottom-left origin), rasters are cropped to
+their dark-pixel bbox then dithered (Floyd-Steinberg) or thresholded (or vectorized with
+the optional `potrace` CLI, detected at startup — clear error if missing). Material presets
+carry `thickness_mm` + `match` keys and are auto-selected by material/thickness/machine.
+Power is clamped to `$30`, feed to `$110/$111`, coordinates to the bed minus margin.
+`preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
+open paths, sub-minimum dots, out-of-bounds bbox, long jobs).
+
 ## Tests
 
 ```bash
