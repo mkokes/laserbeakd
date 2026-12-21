@@ -75,6 +75,35 @@ timeout, or status showing beam-on with no motion) does feed-hold → M5 → sof
 records the offending line; `frame` is a beam-off G0 trace; there is no standalone
 fire/laser-on tool. `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
 
+## MCP facade, HTTP API, CLI
+
+MCP over stdio (official `mcp` Python SDK, thin client of the daemon — never opens the
+serial port). Register with Hermes and point it at the running daemon (`laserbeakd serve`):
+
+```bash
+hermes mcp add laserbeak -- python -m laserbeakd.mcp
+```
+
+Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_machines`,
+`use_machine`, `get_profile`, `preview`, `grant_access`, `prepare_job`, `set_profile`,
+`mint_grant`, `attach`, `home`, `frame`, `send`, `abort` (sessions start at `read`).
+
+HTTP/JSON facade (loopback only, `127.0.0.1`, **disabled unless enabled**): set
+`"settings": {"http_enabled": true}` in `config/active.json` or run `laserbeakd serve --http`
+(port 8787 default). `POST /rpc` takes a JSON-RPC 2.0 body, `GET /health` is liveness.
+
+CLI (`laserbeakd` or `laserbeak`):
+
+```bash
+laserbeakd serve [--http]      # daemon (loopback JSON-RPC; endpoint in daemon.json)
+laserbeakd devices             # serial ports + profile matches (JSON)
+laserbeakd status              # query the running daemon (JSON)
+laserbeakd jobs list
+laserbeakd jobs purge --older-than 14
+laserbeakd profile show [--machine-id ID]
+laserbeakd seed
+```
+
 ## Artwork pipeline
 
 `prepare_job` turns an SVG or raster image into fitted G-code + `preview.png` + `result.json`:
