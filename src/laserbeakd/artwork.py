@@ -417,6 +417,7 @@ def preflight(
     est_time_s: float,
     min_dot_mm: float = DEFAULT_MIN_DOT_MM,
     long_job_s: float = 600.0,
+    check_open_paths: bool = True,
 ) -> dict:
     """Explicit design-check issues: open paths, sub-minimum dots, out-of-bounds bbox, long job."""
     issues: list[dict] = []
@@ -437,7 +438,11 @@ def preflight(
                 ),
             }
         )
-    open_count = sum(1 for sp in subpaths_raw if len(sp) > 1 and not svg_geom.is_closed(sp))
+    open_count = (
+        sum(1 for sp in subpaths_raw if len(sp) > 1 and not svg_geom.is_closed(sp))
+        if check_open_paths
+        else 0
+    )
     if open_count:
         issues.append(
             {
@@ -647,6 +652,8 @@ def prepare_job(
         margin=wa.margin_mm,
         est_time_s=est,
         min_dot_mm=min_dot_mm,
+        # raster scanlines are always open line runs — only vector sources have real "open paths"
+        check_open_paths=resolved_mode in ("vector", "vectorize"),
     )
     header = [
         f"laserbeakd from {src.name}",

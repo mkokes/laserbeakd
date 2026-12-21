@@ -73,17 +73,22 @@ class Transport:
     baud: int = 115200
     line_ending: str = "\n"
     reset_on_open: bool = True
+    settle_s: float = 1.5  # drain window after open/reset (CH340 toggles DTR/RTS → ESP32 reset)
 
     @classmethod
     def from_dict(cls, d: dict) -> Transport:
         if not isinstance(d, dict):
             raise ValidationError("transport: must be an object")
+        settle = d.get("settle_s", 1.5)
+        if isinstance(settle, bool) or not isinstance(settle, (int, float)) or settle < 0:
+            raise ValidationError("transport.settle_s: must be a number >= 0")
         t = cls(
             type=d.get("type", "serial"),
             port_match=dict(d.get("port_match", {}) or {}),
             baud=_req(d, "baud", int, "transport"),
             line_ending=d.get("line_ending", "\n"),
             reset_on_open=d.get("reset_on_open", True),
+            settle_s=float(settle),
         )
         if t.type != "serial":
             raise ValidationError(f"transport.type: unsupported {t.type!r} (MVP is serial only)")
@@ -104,6 +109,7 @@ class Transport:
             "baud": self.baud,
             "line_ending": self.line_ending,
             "reset_on_open": self.reset_on_open,
+            "settle_s": self.settle_s,
         }
 
 

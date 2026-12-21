@@ -34,6 +34,7 @@ T1_PRO_DICT: dict = {
         "baud": 115200,
         "line_ending": "\n",
         "reset_on_open": True,
+        "settle_s": 1.5,
     },
     "work_area": {"x": 55, "y": 55, "units": "mm", "origin": "bottom-left", "margin_mm": 0.5},
     "s_scale": {"max": 1000, "power_pct": "S / 10"},

@@ -319,7 +319,7 @@ class Daemon:
         roots: Roots,
         *,
         serial_factory: Callable[..., Any] | None = None,
-        settle: float = 0.05,
+        settle: float | None = None,
         stream_timeout: float = 5.0,
         audit_hooks: list[Callable[[dict], None]] | None = None,
         clock: Callable[[], float] | None = None,
@@ -420,10 +420,11 @@ class Daemon:
         self._require_attachable()
         profile = self._active_profile()
         baud = baud or profile.transport.baud
+        settle = self.settle if self.settle is not None else profile.transport.settle_s
         self.detach()
         conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
-        # drain reset-on-open boot noise
-        deadline = time.monotonic() + self.settle
+        # drain reset-on-open boot noise (CH340 toggles DTR/RTS → ESP32 reboot)
+        deadline = time.monotonic() + settle
         while time.monotonic() < deadline:
             raw = conn.readline()
             if not raw:
@@ -750,8 +751,17 @@ class Daemon:
         scope = params.get("scope")
         if kind not in ("send", "set_profile") or not isinstance(scope, dict):
             raise RpcError(ERR_PARAMS, "kind must be send|set_profile with a dict scope")
-        if kind == "send" and not scope.get("job_id"):
-            raise RpcError(ERR_PARAMS, "send grant scope requires job_id")
+        if kind == "send":
+            if not scope.get("job_id"):
+                raise RpcError(ERR_PARAMS, "send grant scope requires job_id")
+            machine_id = scope.get("machine_id") or self.store.get_active_machine_id()
+            if not machine_id:
+                raise RpcError(ERR_STATE, "no active machine to bind the send grant to")
+            try:
+                self.store.get_machine(machine_id)
+            except KeyError as e:
+                raise RpcError(ERR_NOT_FOUND, str(e)) from e
+            scope = {"job_id": str(scope["job_id"]), "machine_id": machine_id}
         if kind == "set_profile":
             scope = self._normalize_delta_scope(scope)
         ttl = params.get("ttl_s", self.token_ttl)
@@ -795,6 +805,13 @@ class Daemon:
         if not lines:
             raise RpcError(ERR_STATE, f"job {job_id} has no executable lines")
         result = folder.read_result() or {}
+        active = self.store.get_active_machine_id()
+        job_machine = result.get("machine_id")
+        if job_machine and active and job_machine != active:
+            raise RpcError(
+                ERR_STATE,
+                f"job {job_id} was prepared for machine '{job_machine}', active is '{active}'",
+            )
         if meta:
             result.update(meta)
         result.setdefault("job_id", job_id)
@@ -888,9 +905,19 @@ class Daemon:
         profile = self._active_profile()
         if profile.homing.require_homed and not self._homed:
             raise RpcError(ERR_STATE, "machine is not homed; run home first")
-        if not self.tokens.consume(token, "send", {"job_id": job_id}):
+        folder_check = self._job_folder or open_job(self.roots, job_id)
+        job_machine = (folder_check.read_result() or {}).get("machine_id")
+        if job_machine and job_machine != profile.id:
+            raise RpcError(
+                ERR_STATE,
+                f"job {job_id} was prepared for machine '{job_machine}', active is '{profile.id}'",
+            )
+        if not self.tokens.consume(token, "send", {"job_id": job_id, "machine_id": profile.id}):
             self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
-            raise RpcError(ERR_PERMISSION, "missing or invalid single-use send grant for this job")
+            raise RpcError(
+                ERR_PERMISSION,
+                "missing or invalid single-use send grant for this job/machine",
+            )
         machine_id = profile.id
         lock = self._slot_lock(machine_id)
         if not lock.acquire(blocking=False):

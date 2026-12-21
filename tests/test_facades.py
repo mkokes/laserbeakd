@@ -1,6 +1,7 @@
 import asyncio
 import json
 import sys
+import urllib.error
 import urllib.request
 
 import pytest
@@ -175,16 +176,19 @@ def test_mcp_main_is_stdio_entrypoint():
 # --------------------------------------------------------------------------- #
 # HTTP facade
 # --------------------------------------------------------------------------- #
-def _http(port, path, payload=None):
+def _http(port, path, payload=None, headers=None, timeout=5):
     url = f"http://127.0.0.1:{port}{path}"
     data = None
-    headers = {}
+    hdrs = dict(headers or {})
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
-        headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers)
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        return resp.status, json.loads(resp.read().decode("utf-8"))
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
 
 
 def test_http_facade_loopback_only_and_roundtrip(tmp_path):
@@ -208,32 +212,46 @@ def test_http_facade_loopback_only_and_roundtrip(tmp_path):
             info["port"], "/rpc", {"jsonrpc": "2.0", "id": 2, "method": "get_status", "params": {}}
         )
         assert resp["result"]["state"] == "idle"
+        # per-client sessions: header key selects a persistent session, no header = ephemeral read
+        hdr_a = {"X-Laserbeak-Session": "client-a"}
+        hdr_b = {"X-Laserbeak-Session": "client-b"}
+        _, resp = _http(
+            info["port"], "/rpc",
+            {"jsonrpc": "2.0", "id": 3, "method": "get_status", "params": {}}, headers=hdr_a,
+        )
+        sid_a = resp["result"]["session_id"]
+        assert resp["result"]["session_level"] == "read"
         # the HTTP facade cannot self-elevate: grant_access is admin-only
         _, resp = _http(
-            info["port"],
-            "/rpc",
-            {"jsonrpc": "2.0", "id": 3, "method": "grant_access", "params": {"level": "design"}},
+            info["port"], "/rpc",
+            {"jsonrpc": "2.0", "id": 4, "method": "grant_access", "params": {"level": "design"}},
+            headers=hdr_a,
         )
         assert resp["error"]["code"] == -32001
-        # human admin elevates the HTTP session out-of-band, then session persists
-        env.daemon.register_session(server.session)
-        env.elevate("design", session=server.session)
+        # human admin elevates client A's session out-of-band; client B stays read
+        session_a = server._sessions["client-a"]
+        assert session_a.id == sid_a
+        env.elevate("design", session=session_a)
         src = tmp_path / "logo.svg"
         src.write_text(SVG_RECT, encoding="utf-8")
-        _, resp = _http(
-            info["port"],
-            "/rpc",
-            {
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "prepare_job",
-                "params": {"source": str(src), "material": "wood", "thickness_mm": 3.0},
-            },
-        )
+        prep_req = {
+            "jsonrpc": "2.0", "id": 5, "method": "prepare_job",
+            "params": {"source": str(src), "material": "wood", "thickness_mm": 3.0},
+        }
+        _, resp_b = _http(info["port"], "/rpc", prep_req, headers=hdr_b)
+        assert resp_b["error"]["code"] == -32001  # other client not elevated
+        _, resp = _http(info["port"], "/rpc", prep_req, headers=hdr_a)
         assert resp["result"]["chosen_preset_id"] == "wood"
+        # requests without a session header get a throw-away read session
+        _, resp = _http(
+            info["port"], "/rpc",
+            {"jsonrpc": "2.0", "id": 6, "method": "get_status", "params": {}},
+        )
+        assert resp["result"]["session_level"] == "read"
+        assert resp["result"]["session_id"] not in {s.id for s in server._sessions.values()}
         # error path is a JSON-RPC error object
         _, resp = _http(
-            info["port"], "/rpc", {"jsonrpc": "2.0", "id": 5, "method": "get_job", "params": {"job_id": "nope"}}
+            info["port"], "/rpc", {"jsonrpc": "2.0", "id": 7, "method": "get_job", "params": {"job_id": "nope"}}
         )
         assert resp["error"]["code"] == -32002
     finally:
@@ -316,6 +334,8 @@ def test_readme_documents_hermes_mcp_add():
 
     readme = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
     assert "hermes mcp add laserbeak -- python -m laserbeakd.mcp" in readme
+    assert "hermes mcp add laserbeak -- .venv/Scripts/python -m laserbeakd.mcp" in readme
+    assert "hermes mcp add laserbeak -- .venv/bin/python -m laserbeakd.mcp" in readme
 
 
 # --------------------------------------------------------------------------- #

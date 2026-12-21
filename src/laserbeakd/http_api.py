@@ -4,6 +4,11 @@ Mirrors the daemon JSON-RPC surface: `POST /rpc` takes a JSON-RPC 2.0 request bo
 returns the JSON-RPC response; `GET /health` is a liveness probe. Binds 127.0.0.1 only.
 Enable by setting `settings.http_enabled = true` in config/active.json or `--http` on
 `laserbeakd serve`.
+
+Sessions are per client: a client opts into a persistent session by sending the
+`X-Laserbeak-Session: <key>` header (the daemon session id is returned by `get_status`);
+requests without the header get a throw-away `read` session that is dropped after the
+request, so one client elevating never leaks to another.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from laserbeakd.rpc import dispatch_request
 
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 DEFAULT_HTTP_PORT = 8787
+SESSION_HEADER = "X-Laserbeak-Session"
 
 
 def http_enabled(roots: Roots) -> bool:
@@ -54,7 +60,7 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:  # keep stdout/stderr clean
         return
 
-    def _json(self, code: int, payload: dict) -> None:
+    def _json(self, code: int, payload: Any) -> None:
         body = (json.dumps(payload, default=str) + "\n").encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -83,14 +89,22 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         app: HttpApiServer = self.server.app  # type: ignore[attr-defined]
-        if isinstance(req, list):
-            responses = [
-                r for r in (dispatch_request(app.daemon, app.session, item) for item in req) if r is not None
-            ]
-            self._json(200, responses)  # type: ignore[arg-type]
-            return
-        resp = dispatch_request(app.daemon, app.session, req)
-        self._json(200, resp or {"jsonrpc": "2.0", "id": None, "result": None})
+        key = self.headers.get(SESSION_HEADER)
+        session, ephemeral = app.session_for(key)
+        try:
+            if isinstance(req, list):
+                responses = [
+                    r
+                    for r in (dispatch_request(app.daemon, session, item) for item in req)
+                    if r is not None
+                ]
+                self._json(200, responses)
+                return
+            resp = dispatch_request(app.daemon, session, req)
+            self._json(200, resp or {"jsonrpc": "2.0", "id": None, "result": None})
+        finally:
+            if ephemeral:
+                app.daemon.end_session(session)
 
 
 class _Server(ThreadingHTTPServer):
@@ -109,7 +123,8 @@ class HttpApiServer:
         self.daemon = daemon
         self.host = "127.0.0.1" if host in ("localhost", "::1") else host
         self._requested_port = port
-        self.session = Session(actor="http")
+        self._sessions: dict[str, Session] = {}
+        self._sessions_lock = threading.Lock()
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
 
@@ -117,6 +132,20 @@ class HttpApiServer:
     def port(self) -> int:
         assert self._server is not None
         return self._server.server_address[1]
+
+    def session_for(self, key: str | None) -> tuple[Session, bool]:
+        """Return (session, ephemeral). Header key → persistent per-client session."""
+        if not key:
+            s = Session(actor="http")
+            self.daemon.register_session(s)
+            return s, True
+        with self._sessions_lock:
+            s = self._sessions.get(key)
+            if s is None:
+                s = Session(actor="http")
+                self.daemon.register_session(s)
+                self._sessions[key] = s
+            return s, False
 
     def start(self) -> dict:
         self._server = _Server((self.host, self._requested_port), _Handler, self)
@@ -134,3 +163,7 @@ class HttpApiServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
+        with self._sessions_lock:
+            for s in self._sessions.values():
+                self.daemon.end_session(s)
+            self._sessions.clear()

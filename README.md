@@ -83,7 +83,11 @@ MCP over stdio (official `mcp` Python SDK, thin client of the daemon — never o
 serial port). Register with Hermes and point it at the running daemon (`laserbeakd serve`):
 
 ```bash
+# system/global python (package installed globally):
 hermes mcp add laserbeak -- python -m laserbeakd.mcp
+# from the project venv (see Install above):
+hermes mcp add laserbeak -- .venv/Scripts/python -m laserbeakd.mcp    # Windows
+hermes mcp add laserbeak -- .venv/bin/python -m laserbeakd.mcp        # Linux / macOS
 ```
 
 Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_machines`,
