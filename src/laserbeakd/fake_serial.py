@@ -166,7 +166,7 @@ class FakeGrblSerial:
         return f"<{self.state}>"
 
     def _process(self, line: str) -> None:
-        cmd = line.strip()
+        cmd = line.strip().upper()  # GRBL accepts lowercase G-code; normalise like the firmware
         if self.stall_after is not None and self._line_count >= self.stall_after:
             return  # simulate a dropped reply / dead board
         if cmd == "":

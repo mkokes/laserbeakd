@@ -240,8 +240,12 @@ _SAFE_STANDALONE = {"G21", "G90", "G17", "G94", "M5", "M9"}
 
 
 def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str | None:
-    """Per-line safety re-check in the send path. Fails closed: only recognised lines pass."""
-    s = line.strip()
+    """Per-line safety re-check in the send path. Fails closed: only recognised lines pass.
+
+    Validation is case-insensitive (GRBL accepts lowercase); the caller streams the
+    original line unchanged.
+    """
+    s = line.strip().upper()
     if not s or s.startswith(";"):
         return None
     if s.startswith(("$", "?")):

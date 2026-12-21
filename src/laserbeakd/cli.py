@@ -54,7 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
     # Human-only admin channel (connects to the daemon's admin port, not the agent port).
     grant = sub.add_parser("grant", help="ADMIN: grant an access level to a daemon session")
     grant.add_argument("level", choices=["read", "design", "machine"])
-    grant.add_argument("--session", dest="session_id", default=None, help="target session id (from get_status)")
+    grant.add_argument(
+        "--session",
+        dest="session_id",
+        required=True,
+        help="target daemon session id (from the agent's get_status); required",
+    )
 
     mg = sub.add_parser("mint-grant", help="ADMIN: mint a single-use consent grant")
     mg.add_argument("kind", choices=["send", "set_profile", "set-profile"])
@@ -152,10 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         removed = purge_jobs(roots, args.older_than)
         _print_json({"purged": removed, "count": len(removed)})
     elif args.command == "grant":
-        params = {"level": args.level}
-        if args.session_id:
-            params["session_id"] = args.session_id
-        return _cmd_admin(roots, "grant_access", params)
+        return _cmd_admin(roots, "grant_access", {"level": args.level, "session_id": args.session_id})
     elif args.command == "mint-grant":
         if args.kind == "send":
             if not args.job_id:

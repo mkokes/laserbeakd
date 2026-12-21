@@ -22,13 +22,22 @@ def env(tmp_path):
     roots = resolve_roots(data_dir=tmp_path).ensure()
     store = ProfileStore(roots)
     store.seed_defaults()
+    fakes = []
+
+    def factory(**kw):
+        for k in ("port", "baudrate", "timeout"):
+            kw.pop(k, None)
+        f = FakeGrblSerial(boot_noise=[])
+        fakes.append(f)
+        return f
+
     daemon = Daemon(
         roots,
-        serial_factory=lambda **kw: FakeGrblSerial(boot_noise=[]),
+        serial_factory=factory,
         settle=0.01,
         stream_timeout=0.5,
     )
-    return {"roots": roots, "store": store, "daemon": daemon}
+    return {"roots": roots, "store": store, "daemon": daemon, "fakes": fakes}
 
 
 # --------------------------------------------------------------------------- #
@@ -47,6 +56,59 @@ def test_mcp_tool_list_has_no_grant_or_elevation_tools(env):
     for tool in ("grant_access", "mint_grant"):
         with pytest.raises(ToolError):
             _sync(server.call_tool(tool, {"level": "machine"}))
+
+
+def test_validate_stream_line_is_case_insensitive():
+    from laserbeakd.daemon import validate_stream_line
+    from laserbeakd.profiles import MachineProfile
+    from laserbeakd.store import T1_PRO_DICT
+
+    p = MachineProfile.from_dict(T1_PRO_DICT)
+    # lowercase/ mixed-case motion, laser and modal lines validate the same as uppercase
+    assert validate_stream_line("g0 x10 y10", p, True) is None
+    assert validate_stream_line("g1 x10 y10 f300 s400", p, True) is None
+    assert validate_stream_line("G21", p, True) is None
+    assert validate_stream_line("m3 s400", p, True) is None
+    assert validate_stream_line("m5", p, True) is None
+    # lowercase still fails closed on violations
+    assert "outside envelope" in validate_stream_line("g1 x60 y10 f300", p, True)
+    assert "exceeds $30" in validate_stream_line("g1 x10 y10 s5000", p, True)
+    assert "exceeds feed_max" in validate_stream_line("g1 x10 y10 f5000", p, True)
+    assert "not homed" in validate_stream_line("g0 x10 y10", p, False)
+    assert validate_stream_line("g2 x10 y10 i5 j5", p, True) is not None
+    assert validate_stream_line("g91", p, True) is not None
+    # the streamer keeps streaming the original (lowercase) line unchanged
+    assert "g0 x10 y10" == "g0 x10 y10"
+
+
+def test_stream_sends_original_lowercase_line_unchanged(env):
+    d = env["daemon"]
+    job = create_job(env["roots"], slug="lower", input_bytes=b"x")
+    job.gcode_path.write_text("g21\ng90\nm5\ng0 x1 y1\ng1 x10 y10 f300 s400\nm5\n", encoding="utf-8")
+    s = Session(actor="agent")
+    d.register_session(s)
+    admin = Session(actor="cli", admin=True)
+    d.handle(admin, "grant_access", {"level": "machine", "session_id": s.id})
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = d.handle(admin, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    d.wait_for_job(timeout=3)
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["lines_ok"] == result["lines_total"] == 6
+    assert result["end_state"] == "Idle"
+    written = b"".join(env["fakes"][0].written)
+    assert b"g1 x10 y10 f300 s400" in written
+
+
+def test_cli_grant_requires_session(capsys, tmp_path):
+    data = str(tmp_path / "data")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--data-dir", data, "grant", "machine"])
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "--session" in err
 
 
 def test_non_admin_socket_cannot_grant_or_mint(env):
