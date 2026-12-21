@@ -1,10 +1,15 @@
 """Command-line entry point for laserbeakd."""
 
 import argparse
+import json
+import signal
+import time
 
 from laserbeakd import __version__
+from laserbeakd.daemon import Daemon
 from laserbeakd.jobs import list_jobs, purge_jobs
 from laserbeakd.paths import resolve_roots
+from laserbeakd.rpc import DaemonServer
 from laserbeakd.store import ProfileStore
 
 
@@ -20,6 +25,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     purge = sub.add_parser("purge", help="delete job folders older than N days")
     purge.add_argument("--older-than", type=float, required=True, metavar="DAYS")
+
+    serve = sub.add_parser("serve", help="run the daemon (loopback JSON-RPC over TCP)")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=0, help="0 = ephemeral; endpoint in daemon.json")
     return parser
 
 
@@ -36,4 +45,30 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "jobs":
         for job in list_jobs(roots):
             print(job.job_id)
+    elif args.command == "serve":
+        store = ProfileStore(roots)
+        store.seed_defaults()
+        daemon = Daemon(roots)
+        server = DaemonServer(daemon, host=args.host, port=args.port)
+        info = server.start()
+        print(json.dumps(info), flush=True)
+
+        stop = {"flag": False}
+
+        def _handle(signum, frame):
+            stop["flag"] = True
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, _handle)
+            except (ValueError, AttributeError):
+                pass
+        try:
+            while not stop["flag"]:
+                time.sleep(0.2)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            daemon.shutdown()
+            server.stop()
     return 0

@@ -51,6 +51,23 @@ tmp/
 Verified device: Hanboost T1 Pro, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`),
 115200 baud, LF-only line endings, 55×55 mm bed, `$30=1000`, `$32=1`, origin bottom-left.
 
+## Daemon & JSON-RPC surface
+
+`laserbeakd serve` runs the daemon and exposes newline-delimited **JSON-RPC 2.0 over
+loopback TCP** (`127.0.0.1`, ephemeral port by default; loopback only, never a public
+interface). Loopback TCP is the one local-IPC mechanism identical on Windows, Linux and
+macOS. The bound endpoint is published in `<data_root>/daemon.json`
+(`{"host": "127.0.0.1", "port": ..., "pid": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+
+Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_machine`,
+`get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
+`preview`, `home`, `send`, `abort`, `grant_access`, `mint_grant`, `shutdown`.
+
+Sessions start at access level `read`; `grant_access` raises to `design` or `machine` for
+that connection. `send` consumes a single-use grant bound to `job_id`; `set_profile`
+consumes a single-use grant bound to the exact `$n` delta. `abort` works at any level.
+A per-machine slot lock refuses concurrent sends. `audit.jsonl` records gated actions.
+
 ## Tests
 
 ```bash
