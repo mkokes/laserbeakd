@@ -85,6 +85,7 @@ class Session:
     level: str = "read"
     actor: str = "rpc"
     granted_at: float = 0.0
+    admin: bool = False  # human-only admin channel (CLI); never set on agent-facing sockets
 
     def has_level(self, required: str) -> bool:
         return LEVELS.get(self.level, 0) >= LEVELS.get(required, 0)
@@ -364,6 +365,8 @@ class Daemon:
         self._last_sent_line: str | None = None
         self._watchdog_stop = threading.Event()
         self._watchdog_thread: threading.Thread | None = None
+        self._sessions: dict[str, Session] = {}
+        self._sessions_lock = threading.Lock()
 
     # ------------------------------------------------------------------ #
     # public state helpers
@@ -463,6 +466,10 @@ class Daemon:
     # ------------------------------------------------------------------ #
     # authorization
     # ------------------------------------------------------------------ #
+    def register_session(self, session: Session) -> None:
+        with self._sessions_lock:
+            self._sessions[session.id] = session
+
     def _refresh_session(self, session: Session) -> None:
         """Expire elevated session levels after the idle timeout."""
         if session.level != "read" and self.session_idle_timeout > 0:
@@ -473,7 +480,7 @@ class Daemon:
                 self.audit(session.actor, "session_expired", {"from": old, "to": "read"}, "expired")
 
     def _authorize(self, session: Session, method: str, token: str | None = None) -> str:
-        if method in ALWAYS_ALLOWED:
+        if method in ALWAYS_ALLOWED or session.admin:
             return "any"
         required = TOOL_LEVELS.get(method, "machine")
         if not session.has_level(required):
@@ -525,6 +532,7 @@ class Daemon:
             "job_state": job.state if job else None,
             "current_job": job.to_dict() if job else None,
             "last_job": self._last_job,
+            "session_id": session.id,
             "session_level": session.level,
         }
         if self._streamer is not None and not self.is_job_running():
@@ -611,7 +619,10 @@ class Daemon:
         return {"machine_id": machine_id, "active_machine_id": machine_id}
 
     def rpc_get_profile(self, session: Session, params: dict) -> dict:
-        machine_id = params.get("machine_id") or self.store.get_active_machine_id()
+        if params.get("machine_id") is not None:
+            machine_id = params["machine_id"]
+        else:
+            machine_id = self.store.get_active_machine_id()
         if not machine_id:
             raise RpcError(ERR_STATE, "no active machine selected")
         try:
@@ -700,17 +711,41 @@ class Daemon:
     # ------------------------------------------------------------------ #
     # access / grants
     # ------------------------------------------------------------------ #
+    def _require_admin(self, session: Session, action: str) -> None:
+        if not session.admin:
+            self.audit(session.actor, action, {"admin": False}, "denied:admin")
+            raise RpcError(
+                ERR_PERMISSION,
+                f"{action} is admin-only: use the human CLI admin channel "
+                f"(laserbeakd grant / laserbeakd mint-grant)",
+            )
+
     def rpc_grant_access(self, session: Session, params: dict) -> dict:
+        self._require_admin(session, "grant_access")
         level = params.get("level")
         if level not in LEVELS:
             raise RpcError(ERR_PARAMS, f"level must be one of {sorted(LEVELS)}")
-        old = session.level
-        session.level = level
-        session.granted_at = self._clock()
-        self.audit(session.actor, "grant_access", {"from": old, "to": level}, "ok")
-        return {"level": session.level, "session_id": session.id}
+        target_id = params.get("session_id")
+        if target_id:
+            with self._sessions_lock:
+                target = self._sessions.get(target_id)
+            if target is None:
+                raise RpcError(ERR_NOT_FOUND, f"no active session {target_id!r}")
+        else:
+            target = session
+        old = target.level
+        target.level = level
+        target.granted_at = self._clock()
+        self.audit(
+            session.actor,
+            "grant_access",
+            {"session_id": target.id, "from": old, "to": level},
+            "ok",
+        )
+        return {"level": target.level, "session_id": target.id}
 
     def rpc_mint_grant(self, session: Session, params: dict) -> dict:
+        self._require_admin(session, "mint_grant")
         kind = params.get("kind")
         scope = params.get("scope")
         if kind not in ("send", "set_profile") or not isinstance(scope, dict):
@@ -722,7 +757,12 @@ class Daemon:
         ttl = params.get("ttl_s", self.token_ttl)
         ttl = None if ttl is None else float(ttl)
         token = self.tokens.mint(kind, scope, ttl_s=ttl)
-        self.audit(session.actor, "mint_grant", {"kind": kind, "scope": scope, "ttl_s": ttl}, "ok")
+        self.audit(
+            session.actor,
+            "mint_grant",
+            {"kind": kind, "scope": scope, "ttl_s": ttl},
+            "ok",
+        )
         return {"token": token, "kind": kind, "scope": scope, "ttl_s": ttl}
 
     @staticmethod
@@ -897,6 +937,8 @@ class Daemon:
         try:
             session.level = "read"
             session.granted_at = 0.0
+            with self._sessions_lock:
+                self._sessions.pop(session.id, None)
             self.client_disconnected(session)
         except Exception:
             pass

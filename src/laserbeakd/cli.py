@@ -50,6 +50,18 @@ def build_parser() -> argparse.ArgumentParser:
     prof_sub = prof.add_subparsers(dest="profile_action")
     show = prof_sub.add_parser("show", help="show a machine profile + material presets (JSON)")
     show.add_argument("--machine-id", default=None)
+
+    # Human-only admin channel (connects to the daemon's admin port, not the agent port).
+    grant = sub.add_parser("grant", help="ADMIN: grant an access level to a daemon session")
+    grant.add_argument("level", choices=["read", "design", "machine"])
+    grant.add_argument("--session", dest="session_id", default=None, help="target session id (from get_status)")
+
+    mg = sub.add_parser("mint-grant", help="ADMIN: mint a single-use consent grant")
+    mg.add_argument("kind", choices=["send", "set_profile", "set-profile"])
+    mg.add_argument("--job-id", default=None)
+    mg.add_argument("--machine-id", default=None)
+    mg.add_argument("--delta", default=None, help='JSON object, e.g. \'{"30": 900}\'')
+    mg.add_argument("--ttl-s", type=float, default=None)
     return parser
 
 
@@ -100,6 +112,20 @@ def _cmd_profile_show(roots, machine_id: str | None) -> int:
     return 0
 
 
+def _cmd_admin(roots, method: str, params: dict) -> int:
+    try:
+        client = DaemonClient.from_roots(roots, timeout=5.0, admin=True)
+        result = client.call(method, params)
+    except (FileNotFoundError, ConnectionError, OSError, KeyError) as e:
+        print(f"laserbeakd: admin channel not reachable: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"laserbeakd: error: {e}", file=sys.stderr)
+        return 1
+    _print_json(result)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -125,12 +151,43 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "purge":
         removed = purge_jobs(roots, args.older_than)
         _print_json({"purged": removed, "count": len(removed)})
+    elif args.command == "grant":
+        params = {"level": args.level}
+        if args.session_id:
+            params["session_id"] = args.session_id
+        return _cmd_admin(roots, "grant_access", params)
+    elif args.command == "mint-grant":
+        if args.kind == "send":
+            if not args.job_id:
+                print("laserbeakd: mint-grant send requires --job-id", file=sys.stderr)
+                return 2
+            scope = {"job_id": args.job_id}
+        else:
+            if not args.machine_id or not args.delta:
+                print(
+                    "laserbeakd: mint-grant set_profile requires --machine-id and --delta JSON",
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                delta = json.loads(args.delta)
+            except ValueError as e:
+                print(f"laserbeakd: bad --delta JSON: {e}", file=sys.stderr)
+                return 2
+            scope = {"machine_id": args.machine_id, "delta": delta}
+        kind = "set_profile" if args.kind == "set-profile" else args.kind
+        params = {"kind": kind, "scope": scope}
+        if args.ttl_s is not None:
+            params["ttl_s"] = args.ttl_s
+        return _cmd_admin(roots, "mint_grant", params)
     elif args.command == "serve":
         store = ProfileStore(roots)
         store.seed_defaults()
         daemon = Daemon(roots)
+        admin_server = DaemonServer(daemon, host=args.host, port=0, admin=True, publish=False)
+        admin_info = admin_server.start()
         server = DaemonServer(daemon, host=args.host, port=args.port)
-        info = server.start()
+        info = server.start(extra={"admin_port": admin_info["port"]})
         http_server = None
         if args.http or http_enabled(roots):
             http_server = HttpApiServer(daemon, port=args.http_port)
@@ -159,5 +216,6 @@ def main(argv: list[str] | None = None) -> int:
             daemon.shutdown()
             if http_server is not None:
                 http_server.stop()
+            admin_server.stop()
             server.stop()
     return 0

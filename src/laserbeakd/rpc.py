@@ -45,7 +45,9 @@ _DISCONNECT_ERRORS = (ConnectionResetError, ConnectionAbortedError, BrokenPipeEr
 
 class _Handler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
-        session = Session(actor="rpc")
+        app = self.server.app  # type: ignore[attr-defined]
+        session = Session(actor="admin" if app.admin else "rpc", admin=app.admin)
+        app.daemon.register_session(session)
         try:
             try:
                 for raw in self.rfile:
@@ -63,7 +65,7 @@ class _Handler(socketserver.StreamRequestHandler):
                             }
                         )
                         continue
-                    resp = dispatch_request(self.server.app.daemon, session, req)
+                    resp = dispatch_request(app.daemon, session, req)
                     if resp is not None:
                         self._send(resp)
             except _DISCONNECT_ERRORS:
@@ -72,7 +74,7 @@ class _Handler(socketserver.StreamRequestHandler):
         finally:
             # a controlling client disappearing mid-job trips the watchdog; drop session state
             try:
-                self.server.app.daemon.end_session(session)
+                app.daemon.end_session(session)
             except Exception:
                 pass
 
@@ -108,11 +110,28 @@ def dispatch_request(daemon: Daemon, session: Session, req: Any) -> dict | None:
 
 
 class DaemonServer:
-    def __init__(self, daemon: Daemon, host: str = "127.0.0.1", port: int = 0):
+    """Loopback JSON-RPC server.
+
+    `admin=True` marks every connection as the human-only admin channel (CLI `grant` /
+    `mint-grant`); the normal agent/script socket never gets admin sessions, so
+    `grant_access` and `mint_grant` are refused there.
+    """
+
+    def __init__(
+        self,
+        daemon: Daemon,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        *,
+        admin: bool = False,
+        publish: bool = True,
+    ):
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("daemon JSON-RPC binds loopback only")
         self.daemon = daemon
         self.host = "127.0.0.1" if host == "localhost" else host
+        self.admin = admin
+        self.publish = publish
         self._server: _ThreadingServer | None = None
         self._thread: threading.Thread | None = None
         self._requested_port = port
@@ -123,10 +142,22 @@ class DaemonServer:
         assert self._server is not None
         return self._server.server_address[1]
 
-    def start(self) -> dict:
+    def start(self, extra: dict | None = None) -> dict:
         self._server = _ThreadingServer((self.host, self._requested_port), _Handler, self)
         info = {"host": self.host, "port": self.port, "pid": os.getpid()}
-        self.info_file.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
+        if extra:
+            info.update(extra)
+        if self.publish:
+            existing = {}
+            if self.info_file.is_file():
+                try:
+                    existing = json.loads(self.info_file.read_text(encoding="utf-8"))
+                except ValueError:
+                    existing = {}
+            if self.admin:
+                existing.update(info)
+                info = existing
+            self.info_file.write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         self._thread = threading.Thread(target=self._server.serve_forever, name="laserbeakd-rpc", daemon=True)
         self._thread.start()
         return info
@@ -139,10 +170,11 @@ class DaemonServer:
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
-        try:
-            self.info_file.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if self.publish:
+            try:
+                self.info_file.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 class DaemonClient:
@@ -158,9 +190,10 @@ class DaemonClient:
         self._next_id = 0
 
     @classmethod
-    def from_roots(cls, roots: Roots, timeout: float = 30.0) -> DaemonClient:
+    def from_roots(cls, roots: Roots, timeout: float = 30.0, admin: bool = False) -> DaemonClient:
         info = json.loads((roots.data_dir / "daemon.json").read_text(encoding="utf-8"))
-        return cls(info["host"], int(info["port"]), timeout=timeout)
+        port = int(info["admin_port"]) if admin else int(info["port"])
+        return cls(info["host"], port, timeout=timeout)
 
     def connect(self) -> DaemonClient:
         self._sock = socket.create_connection((self.host, self.port), timeout=self.timeout)

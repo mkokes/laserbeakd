@@ -107,8 +107,23 @@ def create_job(
     return JobFolder(job_id=job_id, path=path)
 
 
+def validate_job_id(job_id: str) -> str:
+    """Reject anything that is not a well-formed job id (no separators, no '..', no absolutes)."""
+    if not isinstance(job_id, str) or not JOB_ID_RE.match(job_id):
+        raise KeyError(f"invalid job id: {job_id!r}")
+    return job_id
+
+
 def open_job(roots: Roots, job_id: str) -> JobFolder:
+    validate_job_id(job_id)
     path = roots.jobs_dir / job_id
+    try:
+        resolved = path.resolve()
+        root = roots.jobs_dir.resolve()
+    except OSError as e:
+        raise KeyError(f"invalid job id: {job_id!r}") from e
+    if resolved.parent != root:
+        raise KeyError(f"invalid job id (escapes jobs dir): {job_id!r}")
     if not path.is_dir():
         raise KeyError(f"unknown job: {job_id}")
     return JobFolder(job_id=job_id, path=path)

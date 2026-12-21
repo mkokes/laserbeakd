@@ -30,11 +30,9 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "use_machine": "Select the active machine (writes config/active.json); refused while a job is running.",
     "get_profile": "Read-only structured machine profile (work area, S scale, $ settings) plus material presets.",
     "preview": "Read-only preview for a prepared job: preview.png path, 'inside bed' verdict, and preflight 'N issues found' list with est time.",
-    "grant_access": "Raise this session's access level to read|design|machine (machine is per-session and expires on idle timeout).",
     "abort": "Always-live abort: feed hold, M5, soft reset. Works in any state and at any access level.",
     "prepare_job": "Design-level: prepare an SVG or raster (PNG/JPG) into a job folder with fitted G-code, preview.png, result.json; auto-selects the matching material preset and arms the job. dither/threshold/vectorize modes.",
-    "set_profile": "Design-level gated settings write: apply a {$n: value} delta to the active machine; requires a single-use grant minted for that exact delta; returns $$ read-back diff.",
-    "mint_grant": "Design-level: mint a single-use, expiring consent grant. kind='send' with scope {job_id}, or kind='set_profile' with scope {machine_id, delta}.",
+    "set_profile": "Design-level gated settings write: apply a {$n: value} delta to the active machine; requires a single-use grant minted by the human for that exact delta; returns $$ read-back diff.",
     "attach": "Design-level: open the serial port for the active machine in the daemon (single-writer ownership).",
     "home": "Machine-level: run the GRBL homing cycle ($H); required before motion/send when the profile requires homing.",
     "frame": "Machine-level: beam-off bounding-box trace (G0 moves only) around a prepared job's bbox. Never turns the laser on.",
@@ -48,11 +46,14 @@ def build_mcp_server(rpc_call: Callable[[str, dict], Any]) -> MCPServer:
         "laserbeak",
         version=__version__,
         instructions=(
-            "Laser engraver daemon facade. Sessions start at access level 'read'; call "
-            "grant_access('design') to prepare jobs or grants, and grant_access('machine') "
-            "for home/frame/send. Motion/laser tools need an explicit single-use grant from "
-            "mint_grant plus the matching access level. abort always works. There is no "
-            "standalone fire/laser-on tool; frame is beam-off."
+            "Laser engraver daemon facade. Sessions start at access level 'read'. Elevation "
+            "(read/design/machine) and single-use consent grants are HUMAN-ONLY actions: the "
+            "agent cannot grant itself access or mint tokens. Ask the user to run the CLI "
+            "admin commands against the running daemon: `laserbeakd grant design|machine "
+            "--session <session_id>` (the id comes from get_status) and `laserbeakd mint-grant "
+            "send --job-id <id>` or `laserbeakd mint-grant set-profile --machine-id <id> "
+            "--delta '{\"30\": 900}'`; then pass the token to send/set_profile. abort always "
+            "works at any level. There is no standalone fire/laser-on tool; frame is beam-off."
         ),
     )
 
@@ -98,10 +99,6 @@ def build_mcp_server(rpc_call: Callable[[str, dict], Any]) -> MCPServer:
     def tool_preview(job_id: str) -> dict:
         return call("preview", job_id=job_id)
 
-    @server.tool(name="grant_access", description=TOOL_DESCRIPTIONS["grant_access"])
-    def tool_grant_access(level: str) -> dict:
-        return call("grant_access", level=level)
-
     @server.tool(name="abort", description=TOOL_DESCRIPTIONS["abort"])
     def tool_abort() -> dict:
         return call("abort")
@@ -130,10 +127,6 @@ def build_mcp_server(rpc_call: Callable[[str, dict], Any]) -> MCPServer:
     @server.tool(name="set_profile", description=TOOL_DESCRIPTIONS["set_profile"])
     def tool_set_profile(machine_id: str, delta: dict[str, float], token: str) -> dict:
         return call("set_profile", machine_id=machine_id, delta=delta, token=token)
-
-    @server.tool(name="mint_grant", description=TOOL_DESCRIPTIONS["mint_grant"])
-    def tool_mint_grant(kind: str, scope: dict[str, Any], ttl_s: float | None = None) -> dict:
-        return call("mint_grant", kind=kind, scope=scope, ttl_s=ttl_s)
 
     @server.tool(name="attach", description=TOOL_DESCRIPTIONS["attach"])
     def tool_attach(port: str, baud: int | None = None) -> dict:

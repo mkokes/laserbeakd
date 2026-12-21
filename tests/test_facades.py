@@ -31,11 +31,9 @@ EXPECTED_TOOLS = sorted(
         "use_machine",
         "get_profile",
         "preview",
-        "grant_access",
         "abort",
         "prepare_job",
         "set_profile",
-        "mint_grant",
         "attach",
         "home",
         "frame",
@@ -67,9 +65,23 @@ class FakeDaemonEnv:
 
         self.daemon = Daemon(self.roots, serial_factory=factory, settle=0.01, stream_timeout=0.5)
         self.session = Session(actor="agent")
+        self.daemon.register_session(self.session)
+        self.admin = Session(actor="cli", admin=True)
 
     def rpc_call(self, method, params):
         return self.daemon.handle(self.session, method, params)
+
+    def elevate(self, level, session=None):
+        """Human admin path: elevate a session via the admin channel."""
+        target = session or self.session
+        return self.daemon.handle(
+            self.admin, "grant_access", {"level": level, "session_id": target.id}
+        )
+
+    def mint(self, kind, scope):
+        return self.daemon.handle(
+            self.admin, "mint_grant", {"kind": kind, "scope": scope}
+        )["token"]
 
 
 # --------------------------------------------------------------------------- #
@@ -112,8 +124,16 @@ def test_mcp_tool_call_roundtrip_in_memory(tmp_path):
     assert call("get_profile")["machine"]["id"] == "hanboost-t1-pro"
     assert isinstance(call("detect_device")["ports"], list)
 
-    # design: grant + prepare + preview
-    assert call("grant_access", {"level": "design"})["level"] == "design"
+    # the agent cannot self-elevate or mint grants through MCP
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError):
+        call("grant_access", {"level": "machine"})
+    with pytest.raises(ToolError):
+        call("mint_grant", {"kind": "send", "scope": {"job_id": "x"}})
+
+    # design: human grants the level out-of-band (admin channel), then prepare + preview
+    assert env.elevate("design")["level"] == "design"
     prep = call("prepare_job", {"source": str(src), "material": "wood", "thickness_mm": 3.0})
     job_id = prep["job_id"]
     assert prep["chosen_preset_id"] == "wood" and prep["armed"]["state"] == "armed"
@@ -121,11 +141,11 @@ def test_mcp_tool_call_roundtrip_in_memory(tmp_path):
     assert prev["preview_exists"] is True and prev["inside_bed"] is True
     assert call("get_job", {"job_id": job_id})["lines_total"] == prep["line_count"]
 
-    # machine: grant + attach + home + send with single-use grant
-    assert call("grant_access", {"level": "machine"})["level"] == "machine"
+    # machine: human grants machine level + mints send token out-of-band
+    assert env.elevate("machine")["level"] == "machine"
     assert call("attach", {"port": "FAKE0"})["attached"] is True
     assert call("home")["homed"] is True
-    tok = call("mint_grant", {"kind": "send", "scope": {"job_id": job_id}})["token"]
+    tok = env.mint("send", {"job_id": job_id})
     started = call("send", {"job_id": job_id, "token": tok})
     env.daemon.wait_for_job(timeout=5)
     assert started["started"] is True
@@ -188,8 +208,16 @@ def test_http_facade_loopback_only_and_roundtrip(tmp_path):
             info["port"], "/rpc", {"jsonrpc": "2.0", "id": 2, "method": "get_status", "params": {}}
         )
         assert resp["result"]["state"] == "idle"
-        # session persists across HTTP requests (grant via HTTP then prepare)
-        _http(info["port"], "/rpc", {"jsonrpc": "2.0", "id": 3, "method": "grant_access", "params": {"level": "design"}})
+        # the HTTP facade cannot self-elevate: grant_access is admin-only
+        _, resp = _http(
+            info["port"],
+            "/rpc",
+            {"jsonrpc": "2.0", "id": 3, "method": "grant_access", "params": {"level": "design"}},
+        )
+        assert resp["error"]["code"] == -32001
+        # human admin elevates the HTTP session out-of-band, then session persists
+        env.daemon.register_session(server.session)
+        env.elevate("design", session=server.session)
         src = tmp_path / "logo.svg"
         src.write_text(SVG_RECT, encoding="utf-8")
         _, resp = _http(
@@ -318,11 +346,13 @@ def test_rpc_abrupt_reset_handled_cleanly(tmp_path, monkeypatch):
         raising=False,
     )
 
+    admin_server = DaemonServer(env.daemon, port=0, admin=True, publish=False)
+    admin_info = admin_server.start()
     server = DaemonServer(env.daemon, port=0)
-    info = server.start()
+    info = server.start(extra={"admin_port": admin_info["port"]})
     try:
-        # client elevates to machine, then dies abruptly with a TCP RST (SO_LINGER 0)
-        sock = socket.create_connection(("127.0.0.1", info["port"]), timeout=5)
+        # admin client elevates to machine, then dies abruptly with a TCP RST (SO_LINGER 0)
+        sock = socket.create_connection(("127.0.0.1", admin_info["port"]), timeout=5)
         fh = sock.makefile("rwb")
         req = {"jsonrpc": "2.0", "id": 1, "method": "grant_access", "params": {"level": "machine"}}
         fh.write((json.dumps(req) + "\n").encode())
@@ -344,6 +374,7 @@ def test_rpc_abrupt_reset_handled_cleanly(tmp_path, monkeypatch):
         with DaemonClient("127.0.0.1", info["port"], timeout=5) as c:
             assert c.call("ping")["pong"] is True
     finally:
+        admin_server.stop()
         server.stop()
 
 

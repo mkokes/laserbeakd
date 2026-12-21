@@ -61,11 +61,13 @@ macOS. The bound endpoint is published in `<data_root>/daemon.json`
 
 Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_machine`,
 `get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
-`preview`, `home`, `send`, `abort`, `grant_access`, `mint_grant`, `shutdown`.
+`preview`, `home`, `frame`, `send`, `abort`, `shutdown`, plus the admin-only
+`grant_access`/`mint_grant` (refused on the agent socket; CLI admin port only).
 
-Sessions start at access level `read`; `grant_access` raises to `design` or `machine` for
-that connection. `send` consumes a single-use grant bound to `job_id`; `set_profile`
-consumes a single-use grant bound to the exact `$n` delta. `abort` works at any level.
+Sessions start at access level `read`; a human raises a session to `design` or `machine`
+via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
+`send` consumes a single-use grant bound to `job_id`; `set_profile` consumes a single-use
+grant bound to the exact `$n` delta. `abort` works at any level.
 A per-machine slot lock refuses concurrent sends.
 
 Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
@@ -85,8 +87,19 @@ hermes mcp add laserbeak -- python -m laserbeakd.mcp
 ```
 
 Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_machines`,
-`use_machine`, `get_profile`, `preview`, `grant_access`, `prepare_job`, `set_profile`,
-`mint_grant`, `attach`, `home`, `frame`, `send`, `abort` (sessions start at `read`).
+`use_machine`, `get_profile`, `preview`, `prepare_job`, `set_profile`, `attach`, `home`,
+`frame`, `send`, `abort` (sessions start at `read`).
+
+Elevation and consent grants are **human-only** and are not exposed as MCP tools. The
+daemon listens on a separate loopback **admin port** (published as `admin_port` in
+`daemon.json`) used only by the CLI admin commands; the agent-facing socket refuses
+`grant_access`/`mint_grant`. The agent's `get_status` returns its `session_id`:
+
+```bash
+laserbeakd grant design --session <session_id>    # or machine
+laserbeakd mint-grant send --job-id <job_id>
+laserbeakd mint-grant set-profile --machine-id hanboost-t1-pro --delta '{"30": 900}'
+```
 
 HTTP/JSON facade (loopback only, `127.0.0.1`, **disabled unless enabled**): set
 `"settings": {"http_enabled": true}` in `config/active.json` or run `laserbeakd serve --http`

@@ -10,6 +10,7 @@ from laserbeakd.profiles import (
     MachineProfile,
     MaterialPreset,
     ValidationError,
+    is_valid_id,
     load_machine_profile,
     load_material_preset,
     match_profiles,
@@ -70,6 +71,12 @@ WOOD_DICT: dict = {
 }
 
 
+def _valid_id(value: str) -> str:
+    if not is_valid_id(value):
+        raise KeyError(f"invalid id: {value!r}")
+    return value
+
+
 class ProfileStore:
     def __init__(self, roots: Roots):
         self.roots = roots
@@ -84,6 +91,7 @@ class ProfileStore:
         return out
 
     def get_machine(self, machine_id: str) -> MachineProfile:
+        _valid_id(machine_id)
         path = self.roots.machines_dir / f"{machine_id}.json"
         if not path.is_file():
             raise KeyError(f"unknown machine: {machine_id}")
@@ -92,12 +100,14 @@ class ProfileStore:
     def save_machine(self, profile: MachineProfile) -> Path:
         # round-trip through schema validation
         validated = MachineProfile.from_dict(profile.to_dict())
+        _valid_id(validated.id)
         self.roots.machines_dir.mkdir(parents=True, exist_ok=True)
         path = self.roots.machines_dir / f"{validated.id}.json"
         path.write_text(json.dumps(validated.to_dict(), indent=2) + "\n", encoding="utf-8")
         return path
 
     def delete_machine(self, machine_id: str) -> bool:
+        _valid_id(machine_id)
         path = self.roots.machines_dir / f"{machine_id}.json"
         if path.is_file():
             path.unlink()
@@ -111,6 +121,7 @@ class ProfileStore:
         return [load_material_preset(p) for p in sorted(self.roots.materials_dir.glob("*.json"))]
 
     def get_material(self, material_id: str) -> MaterialPreset:
+        _valid_id(material_id)
         path = self.roots.materials_dir / f"{material_id}.json"
         if not path.is_file():
             raise KeyError(f"unknown material: {material_id}")
@@ -118,6 +129,7 @@ class ProfileStore:
 
     def save_material(self, preset: MaterialPreset) -> Path:
         validated = MaterialPreset.from_dict(preset.to_dict())
+        _valid_id(validated.id)
         self.roots.materials_dir.mkdir(parents=True, exist_ok=True)
         path = self.roots.materials_dir / f"{validated.id}.json"
         path.write_text(json.dumps(validated.to_dict(), indent=2) + "\n", encoding="utf-8")
@@ -144,6 +156,7 @@ class ProfileStore:
         return self.get_active()["machine_id"]
 
     def set_active(self, machine_id: str) -> dict:
+        _valid_id(machine_id)
         if not (self.roots.machines_dir / f"{machine_id}.json").is_file():
             raise KeyError(f"unknown machine: {machine_id}")
         data = {"schema_version": 1, "machine_id": machine_id, "settings": {}}

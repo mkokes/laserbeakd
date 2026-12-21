@@ -31,6 +31,11 @@ def _check_id(value: Any, where: str) -> str:
     return value
 
 
+def is_valid_id(value: Any) -> bool:
+    """Strict machine/material id check: no path separators, no '..', no leading dot."""
+    return isinstance(value, str) and bool(_ID_RE.match(value))
+
+
 @dataclass
 class Controller:
     dialect: str = "grbl"

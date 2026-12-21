@@ -57,11 +57,21 @@ class Harness:
             settle=0.01,
             **daemon_kwargs,
         )
+        self.admin = Session(actor="cli", admin=True)
+
+    def grant(self, session, level):
+        return self.daemon.handle(
+            self.admin, "grant_access", {"level": level, "session_id": session.id}
+        )
+
+    def mint(self, kind, scope):
+        return self.daemon.handle(self.admin, "mint_grant", {"kind": kind, "scope": scope})["token"]
 
     def session(self, level="read", actor="agent"):
         s = Session(actor=actor)
+        self.daemon.register_session(s)
         if level != "read":
-            self.daemon.rpc_grant_access(s, {"level": level})
+            self.grant(s, level)
         return s
 
     def make_job(self, gcode=GCODE, slug="job"):
@@ -76,7 +86,7 @@ class Harness:
         d.handle(s, "home", {})
         job = job or self.make_job(gcode)
         d.handle(s, "arm_job", {"job_id": job.job_id})
-        token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+        token = self.mint("send", {"job_id": job.job_id})
         d.handle(s, "send", {"job_id": job.job_id, "token": token, **send_kw})
         return d, s, job
 
@@ -120,8 +130,8 @@ def test_machine_level_expires_on_idle_timeout(tmp_path):
     clock = Clock()
     h = Harness(tmp_path, clock=clock, session_idle_timeout=60.0)
     d = h.daemon
-    s = Session(actor="agent", granted_at=clock())
-    d.handle(s, "grant_access", {"level": "machine"})
+    s = h.session("read")
+    h.grant(s, "machine")
     d.handle(s, "abort", {})
     clock.advance(61.0)
     with pytest.raises(RpcError) as exc:
@@ -144,12 +154,10 @@ def test_grant_single_use_and_scope_mismatch(tmp_path):
     d.handle(s, "home", {})
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     # machine mismatch on set_profile scope is refused
-    d.handle(s, "grant_access", {"level": "design"})
-    pt = d.handle(
-        s, "mint_grant", {"kind": "set_profile", "scope": {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}}}
-    )["token"]
+    h.grant(s, "design")
+    pt = h.mint("set_profile", {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}})
     with pytest.raises(RpcError) as exc:
         d.handle(s, "set_profile", {"machine_id": "other", "delta": {"30": 900}, "token": pt})
     assert exc.value.code == -32004 or exc.value.code == -32001
@@ -160,7 +168,7 @@ def test_grant_single_use_and_scope_mismatch(tmp_path):
         d.handle(s, "set_profile", {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}, "token": pt})
     assert exc.value.code == -32001
     # send token works once, replay refused
-    d.handle(s, "grant_access", {"level": "machine"})
+    h.grant(s, "machine")
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
     d.wait_for_job(timeout=3)
     d.handle(s, "arm_job", {"job_id": job.job_id})
@@ -185,7 +193,7 @@ def test_expired_tokens_refused(tmp_path):
     d.handle(s, "home", {})
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     clock.advance(11.0)
     with pytest.raises(RpcError) as exc:
         d.handle(s, "send", {"job_id": job.job_id, "token": token})
@@ -241,7 +249,7 @@ def test_send_path_guard_rejects_over_speed_and_unhomed(tmp_path):
     d2.handle(s2, "home", {})
     job2 = h2.make_job(gcode="G21\nG1 X5 Y5 F300\nG1 X6 Y6 F300\n")
     d2.handle(s2, "arm_job", {"job_id": job2.job_id})
-    token2 = d2.handle(s2, "mint_grant", {"kind": "send", "scope": {"job_id": job2.job_id}})["token"]
+    token2 = h2.mint("send", {"job_id": job2.job_id})
     d2.handle(s2, "send", {"job_id": job2.job_id, "token": token2})
     d2._homed = False  # lost homing before the first burn move is checked
     d2.wait_for_job(timeout=3)
@@ -483,7 +491,7 @@ def test_abort_and_watchdog_clear_homed(tmp_path):
     # after abort's soft reset a job cannot be sent until homed again
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     with pytest.raises(RpcError) as exc:
         d.handle(s, "send", {"job_id": job.job_id, "token": token})
     assert "not homed" in exc.value.message

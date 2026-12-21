@@ -31,8 +31,10 @@ def test_daemon_prepare_preview_send_roundtrip(tmp_path):
     src = tmp_path / "logo.svg"
     src.write_text(SVG_RECT, encoding="utf-8")
 
+    admin = Session(actor="cli", admin=True)
     designer = Session(actor="agent")
-    d.handle(designer, "grant_access", {"level": "design"})
+    d.register_session(designer)
+    d.handle(admin, "grant_access", {"level": "design", "session_id": designer.id})
     prep = d.handle(designer, "prepare_job", {"source": str(src), "material": "wood", "thickness_mm": 3.0})
     assert prep["chosen_preset_id"] == "wood"
     assert prep["armed"]["state"] == "armed"
@@ -48,10 +50,11 @@ def test_daemon_prepare_preview_send_roundtrip(tmp_path):
 
     # machine session streams the prepared job end-to-end on the fake controller
     ops = Session(actor="agent")
-    d.handle(ops, "grant_access", {"level": "machine"})
+    d.register_session(ops)
+    d.handle(admin, "grant_access", {"level": "machine", "session_id": ops.id})
     d.handle(ops, "attach", {"port": "FAKE0"})
     d.handle(ops, "home", {})
-    token = d.handle(ops, "mint_grant", {"kind": "send", "scope": {"job_id": job_id}})["token"]
+    token = d.handle(admin, "mint_grant", {"kind": "send", "scope": {"job_id": job_id}})["token"]
     started = d.handle(ops, "send", {"job_id": job_id, "token": token})
     d.wait_for_job(timeout=5)
     assert d.state == "idle"
@@ -75,8 +78,10 @@ def test_daemon_prepare_job_requires_design_and_valid_source(tmp_path):
     with pytest.raises(RpcError) as exc:
         d.handle(reader, "prepare_job", {"source": str(src)})
     assert exc.value.code == -32001
+    admin = Session(actor="cli", admin=True)
     designer = Session(actor="agent")
-    d.handle(designer, "grant_access", {"level": "design"})
+    d.register_session(designer)
+    d.handle(admin, "grant_access", {"level": "design", "session_id": designer.id})
     with pytest.raises(RpcError) as exc:
         d.handle(designer, "prepare_job", {"source": str(tmp_path / "missing.svg")})
     assert exc.value.code == -32602

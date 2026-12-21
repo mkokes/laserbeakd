@@ -35,10 +35,24 @@ class Harness:
         self.daemon = Daemon(
             self.roots, serial_factory=factory, settle=0.01, stream_timeout=0.2
         )
+        self.admin = Session(actor="cli", admin=True)
+
+    def new_session(self, actor="agent"):
+        s = Session(actor=actor)
+        self.daemon.register_session(s)
+        return s
+
+    def grant(self, session, level):
+        return self.daemon.handle(
+            self.admin, "grant_access", {"level": level, "session_id": session.id}
+        )
+
+    def mint(self, kind, scope):
+        return self.daemon.handle(self.admin, "mint_grant", {"kind": kind, "scope": scope})["token"]
 
     def machine_session(self):
-        s = Session(actor="agent")
-        self.daemon.handle(s, "grant_access", {"level": "machine"})
+        s = self.new_session()
+        self.grant(s, "machine")
         return s
 
     def make_job(self, slug="logo", gcode=GCODE):
@@ -62,7 +76,7 @@ def test_state_machine_happy_path(h):
     armed = d.handle(s, "arm_job", {"job_id": job.job_id})
     assert armed["state"] == "armed" and armed["lines_total"] == 7
     assert d.state == "armed"
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     started = d.handle(s, "send", {"job_id": job.job_id, "token": token})
     assert started["started"] is True
     d.wait_for_job(timeout=5)
@@ -83,7 +97,7 @@ def test_job_folder_content_after_fake_stream(h):
     d.handle(s, "home", {})
     job = h.make_job(slug="burn")
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
     d.wait_for_job(timeout=5)
 
@@ -106,13 +120,13 @@ def test_job_folder_content_after_fake_stream(h):
 def test_send_requires_level_and_single_use_token(h):
     d = h.daemon
     job = h.make_job()
-    read_s = Session(actor="agent")
+    read_s = h.new_session()
     with pytest.raises(RpcError) as exc:
         d.handle(read_s, "arm_job", {"job_id": job.job_id})
     assert exc.value.code == ERR_PERMISSION
 
-    design_s = Session(actor="agent")
-    d.handle(design_s, "grant_access", {"level": "design"})
+    design_s = h.new_session()
+    h.grant(design_s, "design")
     d.handle(design_s, "arm_job", {"job_id": job.job_id})
     with pytest.raises(RpcError) as exc:
         d.handle(design_s, "send", {"job_id": job.job_id})
@@ -126,10 +140,10 @@ def test_send_requires_level_and_single_use_token(h):
         d.handle(machine_s, "send", {"job_id": job.job_id})
     assert exc.value.code == ERR_PERMISSION
     # wrong scope token
-    bad = d.handle(machine_s, "mint_grant", {"kind": "send", "scope": {"job_id": "other"}})["token"]
+    bad = h.mint("send", {"job_id": "other"})
     with pytest.raises(RpcError):
         d.handle(machine_s, "send", {"job_id": job.job_id, "token": bad})
-    good = d.handle(machine_s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    good = h.mint("send", {"job_id": job.job_id})
     d.handle(machine_s, "send", {"job_id": job.job_id, "token": good})
     d.wait_for_job(timeout=5)
     assert d._last_job["lines_ok"] == 7
@@ -141,7 +155,7 @@ def test_send_refused_until_homed_and_attached(h):
     s = h.machine_session()
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     with pytest.raises(RpcError) as exc:
         d.handle(s, "send", {"job_id": job.job_id, "token": token})
     assert exc.value.code == ERR_STATE
@@ -166,7 +180,7 @@ def test_lock_exclusivity_per_machine(tmp_path):
     d.handle(s, "arm_job", {"job_id": job.job_id})
     lock = d._slot_lock("hanboost-t1-pro")
     assert lock.acquire(blocking=False)
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     try:
         with pytest.raises(RpcError) as exc:
             d.handle(s, "send", {"job_id": job.job_id, "token": token})
@@ -174,7 +188,7 @@ def test_lock_exclusivity_per_machine(tmp_path):
     finally:
         lock.release()
     # while running, another arm/send is refused
-    token2 = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token2 = h.mint("send", {"job_id": job.job_id})
     d.handle(s, "send", {"job_id": job.job_id, "token": token2})
     time.sleep(0.05)
     with pytest.raises(RpcError) as exc:
@@ -192,7 +206,7 @@ def test_use_machine_refused_while_running(tmp_path):
     d.handle(s, "home", {})
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
     time.sleep(0.05)
     with pytest.raises(RpcError) as exc:
@@ -207,12 +221,10 @@ def test_use_machine_refused_while_running(tmp_path):
 
 def test_set_profile_grant_bound_to_exact_delta(h):
     d = h.daemon
-    s = Session(actor="agent")
-    d.handle(s, "grant_access", {"level": "design"})
+    s = h.new_session()
+    h.grant(s, "design")
     d.handle(s, "attach", {"port": "FAKE0"})
-    token = d.handle(
-        s, "mint_grant", {"kind": "set_profile", "scope": {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}}}
-    )["token"]
+    token = h.mint("set_profile", {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}})
     # wrong delta -> refused, token not consumed
     with pytest.raises(RpcError) as exc:
         d.handle(
@@ -271,7 +283,7 @@ def test_abort_always_live_at_read_level(tmp_path):
     d.handle(s, "home", {})
     job = h.make_job()
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
     deadline = time.time() + 2
     while time.time() < deadline and (d._job is None or d._job.lines_done < 2):
@@ -299,38 +311,49 @@ def test_shutdown_graceful_and_audit(h):
     assert d._streamer is None and d.state == "idle"
     audit = [json.loads(line) for line in (h.roots.logs_dir / "audit.jsonl").read_text().splitlines()]
     actions = [a["action"] for a in audit]
-    assert "grant_access" in actions and "shutdown" in actions
+    assert "grant_access" in actions and "shutdown" in actions  # noqa: E501
     assert audit[-1]["action"] == "shutdown"
 
 
 def test_rpc_server_roundtrip_and_session_persistence(tmp_path):
+    from laserbeakd.rpc import RpcCallError
+
     h = Harness(tmp_path)
+    admin_server = DaemonServer(h.daemon, port=0, admin=True, publish=False)
+    admin_info = admin_server.start()
     server = DaemonServer(h.daemon, port=0)
-    info = server.start()
+    info = server.start(extra={"admin_port": admin_info["port"]})
     try:
         assert info["host"] == "127.0.0.1" and info["port"] > 0
-        assert (h.roots.data_dir / "daemon.json").is_file()
+        info_file = json.loads((h.roots.data_dir / "daemon.json").read_text(encoding="utf-8"))
+        assert info_file["admin_port"] == admin_info["port"]
         with DaemonClient("127.0.0.1", info["port"]) as client:
             assert client.call("ping")["pong"] is True
             assert client.call("get_status")["session_level"] == "read"
-            # session level persists across calls on one connection
-            assert client.call("grant_access", {"level": "machine"})["level"] == "machine"
-            st = client.call("get_status")
-            assert st["session_level"] == "machine"
-            from laserbeakd.rpc import RpcCallError
-
+            # the agent-facing socket can never self-elevate or mint grants
+            with pytest.raises(RpcCallError) as exc:
+                client.call("grant_access", {"level": "machine"})
+            assert exc.value.code == ERR_PERMISSION
+            with pytest.raises(RpcCallError) as exc:
+                client.call("mint_grant", {"kind": "send", "scope": {"job_id": "x"}})
+            assert exc.value.code == ERR_PERMISSION
             with pytest.raises(RpcCallError):
                 client.call("no_such_method")
+        # the admin channel elevates a target session by id, level persists on that connection
+        with DaemonClient("127.0.0.1", info["port"]) as agent:
+            sid = agent.call("get_status")["session_id"]
+            with DaemonClient("127.0.0.1", admin_info["port"]) as admin:
+                assert admin.call("grant_access", {"level": "machine", "session_id": sid})["level"] == "machine"
+            assert agent.call("get_status")["session_level"] == "machine"
         # new connection starts at read again
         with DaemonClient("127.0.0.1", info["port"]) as c2:
             assert c2.call("get_status")["session_level"] == "read"
         # error surfaces as RpcCallError from the server
         with DaemonClient("127.0.0.1", info["port"]) as c3:
-            from laserbeakd.rpc import RpcCallError
-
             with pytest.raises(RpcCallError):
                 c3.call("get_job", {"job_id": "nope"})
     finally:
+        admin_server.stop()
         server.stop()
     assert not (h.roots.data_dir / "daemon.json").exists()
 
@@ -338,7 +361,7 @@ def test_rpc_server_roundtrip_and_session_persistence(tmp_path):
 def test_rpc_rejects_concurrent_send_over_socket(tmp_path):
     h = Harness(tmp_path, fake_kwargs={"stall_after": 1})
     job = h.make_job()
-    server = DaemonServer(h.daemon, port=0)
+    server = DaemonServer(h.daemon, port=0, admin=True)
     info = server.start()
     try:
         with DaemonClient("127.0.0.1", info["port"]) as c:
@@ -370,7 +393,7 @@ def test_error_state_on_device_error(h):
     d.handle(s, "home", {})
     job = h.make_job(gcode="G21\nG1 X5 Y5 F300\nG0 X1 Y1\n")
     d.handle(s, "arm_job", {"job_id": job.job_id})
-    token = d.handle(s, "mint_grant", {"kind": "send", "scope": {"job_id": job.job_id}})["token"]
+    token = h.mint("send", {"job_id": job.job_id})
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
     d.wait_for_job(timeout=3)
     assert d.state == "error"
