@@ -1,8 +1,12 @@
-# laserbeakd
+<p align="center">
+  <img src="assets/logo.svg" alt="laserbeakd logo — a laserbeak with a green laser spark" width="180">
+</p>
 
-Agent-native laser engraver controller: a local device daemon that owns the
+<h1 align="center">laserbeakd</h1>
+
+<p align="center">Agent-native laser engraver controller: a local device daemon that owns the
 GRBL serial port, machine/material profiles, job folders and safety interlocks,
-exposed to chat agents over MCP and to scripts over a local API.
+exposed to chat agents over MCP and to scripts over a local API.</p>
 
 ## Install
 
@@ -141,6 +145,13 @@ ruff check .
 
 Hardware tests are marked `hardware` and skipped unless `LASERBEAKD_PORT` names
 a live device.
+
+## Brand
+
+Logo: [`assets/logo.svg`](assets/logo.svg) — 512×512 document, dark `#1E1E1E`
+background, white line art (`stroke-width` 14, round caps/joins) with a `#BAFF39`
+laser beam and starburst. Remove the background `rect` in the file for a
+transparent version. The same colours are the project accents.
 
 ## License
 

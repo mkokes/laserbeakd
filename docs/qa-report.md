@@ -1,3 +1,5 @@
+<img src="../assets/logo.svg" alt="laserbeakd logo" width="72" align="right">
+
 # QA Report: laserbeakd MVP Verification (LBK-9)
 
 **Date:** 2026-12-21  
