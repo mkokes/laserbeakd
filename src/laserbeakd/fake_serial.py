@@ -7,8 +7,13 @@ writes, and G-code lines answered with `ok` / `error:N` / `ALARM:N`.
 
 from __future__ import annotations
 
+import math
+import re
 import threading
+import time
 from collections import deque
+
+_WORD_RE = re.compile(r"([A-Z])(-?\d+(?:\.\d+)?)")
 
 DEFAULT_SETTINGS: dict[str, float] = {
     "0": 10,
@@ -45,6 +50,8 @@ class FakeGrblSerial:
         run_feed: float | None = None,
         run_spindle: float = 0.0,
         error_on: str | None = None,
+        laser_sync: bool = False,
+        rapid_feed: float = 1000.0,
     ):
         self.banner = banner
         self.producer = producer
@@ -62,6 +69,10 @@ class FakeGrblSerial:
         self.run_feed = run_feed
         self.run_spindle = run_spindle
         self.error_on = error_on
+        # GRBL 1.1h laser mode ($32=1) planner sync: spindle on/off, S changes and
+        # G0<->G1 switches while the beam is on withhold `ok` until the planner drains.
+        self.laser_sync = laser_sync
+        self.rapid_feed = rapid_feed
         self.is_open = True
         self.timeout = 0.1
         self.closed = False
@@ -72,6 +83,14 @@ class FakeGrblSerial:
         self._line_count = 0
         self._lock = threading.Lock()
         self._reset_pending = True  # opening the port resets the ESP32
+        # planner / modal model (only meaningful when laser_sync models firmware sync)
+        self._planner_s = 0.0
+        self._planner_at = time.monotonic()
+        self._pending_ok_at: float | None = None
+        self._pos = (0.0, 0.0)
+        self._feed: float | None = None
+        self._motion_mode = "G0"
+        self._spindle_on = False
 
     # --- pyserial-compatible surface ---
     @property
@@ -82,6 +101,7 @@ class FakeGrblSerial:
     def reset_input_buffer(self) -> None:
         with self._lock:
             self._out.clear()
+            self._pending_ok_at = None
 
     def flush(self) -> None:
         return None
@@ -92,11 +112,13 @@ class FakeGrblSerial:
 
     def readline(self) -> bytes:
         with self._lock:
+            if self._pending_ok_at is not None:
+                if time.monotonic() < self._pending_ok_at:
+                    return b""  # ok is withheld until the planner drains (laser-mode sync)
+                self._pending_ok_at = None
             pending = bool(self._out)
         if pending and self.reply_delay:
-            import time as _time
-
-            _time.sleep(self.reply_delay)
+            time.sleep(self.reply_delay)
         with self._lock:
             if not self._out:
                 return b""
@@ -153,6 +175,68 @@ class FakeGrblSerial:
             self._emit(n)
         self._emit(self.banner)
         self.state = "Idle"
+        self._planner_s = 0.0
+        self._planner_at = time.monotonic()
+        self._pending_ok_at = None
+        self._pos = (0.0, 0.0)
+        self._feed = None
+        self._motion_mode = "G0"
+        self._spindle_on = False
+
+    # --- laser-mode planner model ---
+    def _drain_planner(self) -> None:
+        now = time.monotonic()
+        dt = now - self._planner_at
+        if dt > 0:
+            self._planner_s = max(0.0, self._planner_s - dt)
+            self._planner_at = now
+
+    def _model_gcode(self, cmd: str) -> bool:
+        """Update the planner model; return True when GRBL would planner-sync this line."""
+        self._drain_planner()
+        codes: dict[str, list[float]] = {letter: [] for letter in "GMXYFS"}
+        for letter, value in _WORD_RE.findall(cmd):
+            if letter in codes:
+                codes[letter].append(float(value))
+        sync = False
+        for m in codes["M"]:
+            if m in (3.0, 4.0):
+                self._spindle_on = True
+                sync = True
+            elif m == 5.0:
+                self._spindle_on = False
+                sync = True
+        if codes["S"] and self._spindle_on:
+            sync = True
+        mode: str | None = None
+        if any(float(g).is_integer() and int(g) == 0 for g in codes["G"]):
+            mode = "G0"
+        if any(float(g).is_integer() and int(g) == 1 for g in codes["G"]):
+            mode = "G1"
+        if mode is not None:
+            if mode != self._motion_mode and self._spindle_on:
+                sync = True
+            self._motion_mode = mode
+        if codes["F"]:
+            self._feed = codes["F"][-1]
+        if codes["X"] or codes["Y"]:
+            x = codes["X"][-1] if codes["X"] else self._pos[0]
+            y = codes["Y"][-1] if codes["Y"] else self._pos[1]
+            dist = math.hypot(x - self._pos[0], y - self._pos[1])
+            self._pos = (x, y)
+            feed = self.rapid_feed if self._motion_mode == "G0" else (self._feed or 0.0)
+            if dist > 0 and feed > 0:
+                self._planner_s = min(60.0, self._planner_s + dist * 60.0 / feed)
+        return sync
+
+    def _emit_ok(self, sync: bool) -> None:
+        if sync and self.laser_sync:
+            self._drain_planner()
+            if self._planner_s > 0:
+                self._pending_ok_at = time.monotonic() + self._planner_s
+                self._out.append("ok")
+                return
+        self._emit("ok")
 
     def _status_line(self) -> str:
         if self.state in ("Run", "Hold", "Idle"):
@@ -176,6 +260,7 @@ class FakeGrblSerial:
             self._emit("ok")
             return
         self._line_count += 1
+        sync = False
         if self.error_on is not None and cmd == self.error_on:
             self._emit("error:20")
             return
@@ -198,6 +283,9 @@ class FakeGrblSerial:
                 self._emit("Homing fail")
                 return
             self.state = "Idle"
+            self._planner_s = 0.0
+            self._planner_at = time.monotonic()
+            self._pos = (0.0, 0.0)
             self._emit("[MSG:Home]")
         elif cmd.startswith("$") and "=" in cmd:
             key, _, val = cmd[1:].partition("=")
@@ -217,7 +305,8 @@ class FakeGrblSerial:
                 return
             if cmd.startswith(("G0", "G1")):
                 self.state = "Run"
+            sync = self._model_gcode(cmd)
         else:
             self._emit("error:20")
             return
-        self._emit("ok")
+        self._emit_ok(sync)

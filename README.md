@@ -81,6 +81,15 @@ timeout, or status showing beam-on with no motion) does feed-hold → M5 → sof
 records the offending line; `frame` is a beam-off G0 trace; there is no standalone
 fire/laser-on tool. `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
 
+The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
+for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
+beam on) until the planner has drained, so the wait for such a line is the base
+`stream_timeout` plus the estimated execution time of the motion already sent (segment
+time from the G-code geometry and feed). That estimate is capped at a full bed traversal
+at the profile's `min_feed_mm_per_min`, which bounds both a legitimate trailing `M5` and
+dead-board detection. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for
+queued motion.
+
 ## MCP facade, HTTP API, CLI
 
 MCP over stdio (official `mcp` Python SDK, thin client of the daemon — never opens the

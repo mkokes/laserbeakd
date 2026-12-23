@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from collections.abc import Callable, Iterable, Iterator
@@ -283,15 +284,159 @@ def probe(
             pass
 
 
+_WORD_RE = re.compile(r"([A-Z])(-?\d+(?:\.\d+)?)")
+
+
+class MotionModel:
+    """Open-loop estimate of GRBL planner occupancy from the G-code that was sent.
+
+    In laser mode (`$32=1`) GRBL withholds the `ok` for planner-synced lines — spindle
+    on/off (`M3`/`M4`/`M5`), `S` changes and motion-mode switches (`G0` <-> `G1`) while
+    the beam is on — until the planner buffer is empty (`spindle_sync()` calls
+    `protocol_buffer_synchronize()`). A sync line's ack latency is therefore the
+    remaining execution time of the motion already queued, not serial latency.
+
+    `backlog_s` is that remaining execution time, estimated from the G-code geometry
+    (modal X/Y position) and the feed, and drained with the wall clock. It is capped at
+    `max_queued_s` (bed traversal at the profile's minimum feed) so a dead board always
+    times out within a bounded wait.
+    """
+
+    def __init__(
+        self,
+        *,
+        rapid_feed_mm_per_min: float = 1000.0,
+        max_queued_s: float = 60.0,
+    ):
+        self.rapid_feed_mm_per_min = float(rapid_feed_mm_per_min)
+        self.max_queued_s = float(max_queued_s)
+        self.backlog_s = 0.0
+        self._at = time.monotonic()
+        self.pos: tuple[float, float] = (0.0, 0.0)
+        self.feed_mm_per_min: float | None = None
+        self.motion_mode = "G0"  # GRBL's power-on modal state
+        self.spindle_on = False
+
+    # --- time accounting ---
+    def _drain(self, now: float) -> None:
+        dt = now - self._at
+        if dt > 0:
+            self.backlog_s = max(0.0, self.backlog_s - dt)
+        self._at = now
+
+    def remaining(self, now: float | None = None) -> float:
+        """Estimated queued motion still to execute (seconds, capped)."""
+        self._drain(time.monotonic() if now is None else now)
+        return min(self.backlog_s, self.max_queued_s)
+
+    def reset(self) -> None:
+        """Soft reset / homing: planner emptied, GRBL modal state back to defaults."""
+        self.backlog_s = 0.0
+        self._at = time.monotonic()
+        self.pos = (0.0, 0.0)
+        self.feed_mm_per_min = None
+        self.motion_mode = "G0"
+        self.spindle_on = False
+
+    # --- G-code accounting ---
+    def note(self, line: str, now: float | None = None) -> bool:
+        """Account one outbound line; return True when its `ok` is planner-synced."""
+        if now is None:
+            now = time.monotonic()
+        self._drain(now)
+        s = line.strip().upper()
+        if not s or s.startswith((";", "(")):
+            return False
+        if s.startswith("$"):
+            # $H homes and empties the planner; other $-commands are not modal G-code
+            if s.split()[0] == "$H":
+                self.reset()
+            return False
+        words = _WORD_RE.findall(s)
+        if not words:
+            return False
+        codes = {letter: [] for letter in "GMXYFS"}
+        for letter, value in words:
+            if letter in codes:
+                codes[letter].append(float(value))
+
+        sync = False
+        # M3/M4/M5: spindle state changes are always synced (even in laser mode)
+        for m in codes["M"]:
+            if m in (3.0, 4.0):
+                self.spindle_on = True
+                sync = True
+            elif m == 5.0:
+                self.spindle_on = False
+                sync = True
+        # S word: a spindle-speed change is synced when the spindle is on or turned on
+        if codes["S"] and (self.spindle_on or any(m in (3.0, 4.0) for m in codes["M"])):
+            sync = True
+
+        g_codes = {int(g) for g in codes["G"] if float(g).is_integer()}
+        mode: str | None = None
+        if 0 in g_codes:
+            mode = "G0"
+        if 1 in g_codes:
+            mode = "G1"
+        if mode is not None:
+            # switching between G0 and G1 with the beam on forces a laser-mode sync
+            if mode != self.motion_mode and self.spindle_on:
+                sync = True
+            self.motion_mode = mode
+
+        if codes["F"]:
+            self.feed_mm_per_min = codes["F"][-1]
+
+        if codes["X"] or codes["Y"]:
+            x, y = self.pos
+            if codes["X"]:
+                x = codes["X"][-1]
+            if codes["Y"]:
+                y = codes["Y"][-1]
+            dist = math.hypot(x - self.pos[0], y - self.pos[1])
+            self.pos = (x, y)
+            if self.motion_mode == "G0":
+                feed = self.rapid_feed_mm_per_min
+            else:
+                feed = self.feed_mm_per_min or 0.0
+            if dist > 0 and feed > 0:
+                self.backlog_s = min(self.max_queued_s, self.backlog_s + dist * 60.0 / feed)
+        return sync
+
+
 class GrblStreamer:
     """Line streamer with single-outstanding-`ok` flow control and realtime controls."""
 
-    def __init__(self, conn: Any, timeout: float = 2.0, line_ending: str = _LINE_ENDING):
+    def __init__(
+        self,
+        conn: Any,
+        timeout: float = 2.0,
+        line_ending: str = _LINE_ENDING,
+        *,
+        planner_sync: bool = True,
+        rapid_feed_mm_per_min: float = 1000.0,
+        max_queued_motion_s: float = 60.0,
+        sync_margin_s: float = 1.0,
+        abort_grace_s: float = 1.5,
+    ):
         self.conn = conn
         self.timeout = timeout
         self.line_ending = line_ending
         self.last_status: dict[str, Any] | None = None
         self.messages: list[str] = []
+        self.sync_margin_s = float(sync_margin_s)
+        self.abort_grace_s = float(abort_grace_s)
+        self.motion: MotionModel | None = (
+            MotionModel(
+                rapid_feed_mm_per_min=rapid_feed_mm_per_min,
+                max_queued_s=max_queued_motion_s,
+            )
+            if planner_sync
+            else None
+        )
+        self._abort_generation = 0
+        self._abort_at: float | None = None
 
     # --- low level ---
     def _write(self, data: bytes) -> None:
@@ -301,15 +446,32 @@ class GrblStreamer:
     def _read_line(self) -> str:
         return _read_line(self.conn)
 
-    def send_line(self, line: str) -> dict[str, Any]:
-        """Send one line and wait for ok/error/ALARM. Raises GrblDeviceError/GrblTimeout."""
+    def send_line(self, line: str, *, allow_sync_wait: bool = True) -> dict[str, Any]:
+        """Send one line and wait for ok/error/ALARM. Raises GrblDeviceError/GrblTimeout.
+
+        The ok-wait is motion-aware: a laser-mode planner-synced line (`M3`/`M4`/`M5`,
+        S change, G0<->G1 switch with the beam on) is acknowledged only once the planner
+        has drained, so its wait adds the estimated queued motion time to the base
+        timeout. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
+        """
         line = line.strip()
         if not line:
             return {"line": line, "ok": True, "status": "blank", "messages": []}
+        now = time.monotonic()
+        sync = self.motion is not None and self.motion.note(line, now)
+        extra = 0.0
+        if sync and allow_sync_wait:
+            extra = self.motion.remaining(now) + self.sync_margin_s
         self._write((line + self.line_ending).encode("ascii"))
-        deadline = time.monotonic() + self.timeout
+        deadline = time.monotonic() + self.timeout + extra
+        abort_gen = self._abort_generation
         messages: list[str] = []
         while time.monotonic() < deadline:
+            if self._abort_generation != abort_gen and self._abort_at is not None:
+                # an abort soft-reset lands while we wait: only allow a short grace for
+                # the reset's own `ok`, then give the caller a bounded timeout
+                deadline = min(deadline, self._abort_at + self.abort_grace_s)
+                abort_gen = self._abort_generation
             ln = self._read_line()
             if not ln:
                 time.sleep(0.005)
@@ -331,7 +493,7 @@ class GrblStreamer:
                 continue
             else:
                 messages.append(ln)
-        raise GrblTimeout(f"no ok for {line!r} within {self.timeout}s")
+        raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
 
     def stream(
         self,
@@ -373,6 +535,8 @@ class GrblStreamer:
     def soft_reset(self) -> None:
         """Ctrl-X (0x18) — soft reset, aborting any active motion/laser."""
         self._write(b"\x18")
+        if self.motion is not None:
+            self.motion.reset()
 
     def unlock(self) -> dict[str, Any]:
         """`$X` — clear an alarm lock."""
@@ -380,6 +544,8 @@ class GrblStreamer:
 
     def abort(self) -> None:
         """Always-live abort: feed hold then soft reset."""
+        self._abort_generation += 1
+        self._abort_at = time.monotonic()
         try:
             self.feed_hold()
             time.sleep(0.05)

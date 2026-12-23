@@ -40,6 +40,7 @@ T1_PRO_DICT: dict = {
     "s_scale": {"max": 1000, "power_pct": "S / 10"},
     "laser_mode": 1,
     "feed_max_mm_per_min": 1000,
+    "min_feed_mm_per_min": 300,
     "homing": {"enabled": True, "require_homed": True},
     "soft_limits_enforced": False,
     "grbl_settings": {

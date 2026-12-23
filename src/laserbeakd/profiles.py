@@ -199,6 +199,9 @@ class MachineProfile:
     homing: Homing
     soft_limits_enforced: bool
     grbl_settings: dict[str, float] = field(default_factory=dict)
+    # Slowest feed a job is expected to use on this machine. Bounds the motion-aware
+    # ok-wait: the queued-motion estimate is capped at a full bed traversal at this feed.
+    min_feed_mm_per_min: float = 60.0
 
     @classmethod
     def from_dict(cls, d: dict) -> MachineProfile:
@@ -225,6 +228,10 @@ class MachineProfile:
             raise ValidationError("laser_mode: must be 0 or 1")
         if p.feed_max_mm_per_min <= 0:
             raise ValidationError("feed_max_mm_per_min: must be positive")
+        min_feed = d.get("min_feed_mm_per_min", 60.0)
+        if isinstance(min_feed, bool) or not isinstance(min_feed, (int, float)) or min_feed <= 0:
+            raise ValidationError("min_feed_mm_per_min: must be a number > 0")
+        p.min_feed_mm_per_min = float(min_feed)
         raw_settings = d.get("grbl_settings", {}) or {}
         if not isinstance(raw_settings, dict):
             raise ValidationError("grbl_settings: must be an object")
@@ -250,6 +257,7 @@ class MachineProfile:
             "homing": self.homing.to_dict(),
             "soft_limits_enforced": self.soft_limits_enforced,
             "grbl_settings": dict(self.grbl_settings),
+            "min_feed_mm_per_min": self.min_feed_mm_per_min,
         }
 
 

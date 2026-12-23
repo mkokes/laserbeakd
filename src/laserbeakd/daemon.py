@@ -433,7 +433,18 @@ class Daemon:
             raw = conn.readline()
             if not raw:
                 time.sleep(0.01)
-        self._streamer = GrblStreamer(conn, timeout=self.stream_timeout)
+        self._streamer = GrblStreamer(
+            conn,
+            timeout=self.stream_timeout,
+            planner_sync=profile.laser_mode == 1,
+            rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+            # cap the queued-motion estimate at a full bed traversal at the profile's
+            # minimum feed: that is the worst legitimate trailing M5 wait, and the ceiling
+            # for dead-board detection
+            max_queued_motion_s=(
+                (profile.work_area.x + profile.work_area.y) * 60.0 / profile.min_feed_mm_per_min
+            ),
+        )
         self._port = port
         self._homed = False
         self._last_machine_status = None
@@ -1008,7 +1019,9 @@ class Daemon:
                         prev_timeout = streamer.timeout
                         streamer.timeout = min(prev_timeout, 0.3)
                         try:
-                            streamer.send_line("M5")
+                            # safety M5: never wait for queued motion — the feed hold is
+                            # already active and the soft reset follows immediately
+                            streamer.send_line("M5", allow_sync_wait=False)
                         except (GrblDeviceError, GrblTimeout, OSError):
                             pass
                         finally:
