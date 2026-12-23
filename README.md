@@ -81,6 +81,9 @@ Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_mac
 `get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
 `preview`, `home`, `frame`, `send`, `abort`, `shutdown`, plus the admin-only
 `grant_access`/`mint_grant` (refused on the agent socket; CLI admin port only).
+`shutdown` is admin-only too: like the grant methods it is refused on the agent socket
+and the HTTP facade (it is a lifecycle action, not an always-live safety action — `abort`
+is the always-live one), and its audit record names the requesting session id.
 
 Sessions start at access level `read`; a human raises a session to `design` or `machine`
 via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
@@ -133,7 +136,8 @@ Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_mac
 Elevation and consent grants are **human-only** and are not exposed as MCP tools. The
 daemon listens on a separate loopback **admin port** (published as `admin_port` in
 `daemon.json`) used only by the CLI admin commands; the agent-facing socket refuses
-`grant_access`/`mint_grant`. The agent's `get_status` returns its `session_id`:
+`grant_access`/`mint_grant` and `shutdown` (all three are admin-channel only). The
+agent's `get_status` returns its `session_id`:
 
 ```bash
 laserbeakd grant design --session <session_id>    # or machine
@@ -144,6 +148,11 @@ laserbeakd mint-grant set-profile --machine-id hanboost-t1-pro --delta '{"30": 9
 HTTP/JSON facade (loopback only, `127.0.0.1`, **disabled unless enabled**): set
 `"settings": {"http_enabled": true}` in `config/active.json` or run `laserbeakd serve --http`
 (port 8787 default). `POST /rpc` takes a JSON-RPC 2.0 body, `GET /health` is liveness.
+The facade dispatches only the 16 agent tools plus `ping`, and enforces the same
+per-method access map as the daemon: admin/lifecycle methods (`shutdown`, `grant_access`,
+`mint_grant`) and internal ones (`arm_job`) are refused (`-32001`, audited as
+`denied:facade`), unknown method names are refused (`-32601`), and sessions still start at
+`read` (human elevation via the CLI admin port).
 
 CLI (`laserbeakd` or `laserbeak`):
 

@@ -49,9 +49,9 @@ TOOL_LEVELS: dict[str, str] = {
     "detect_device": "read",
     "probe": "read",
     "preview": "read",
-    "grant_access": "read",
+    "grant_access": "read",  # admin-only inside the handler (_require_admin)
     "abort": "read",
-    "shutdown": "read",
+    "shutdown": "read",  # LBK-30: admin-only inside the handler (_require_admin)
     "mint_grant": "design",
     "prepare_job": "design",
     "arm_job": "design",
@@ -854,7 +854,7 @@ class Daemon:
             raise RpcError(
                 ERR_PERMISSION,
                 f"{action} is admin-only: use the human CLI admin channel "
-                f"(laserbeakd grant / laserbeakd mint-grant)",
+                f"(the admin port: laserbeakd grant / mint-grant; no agent socket)",
             )
 
     def rpc_grant_access(self, session: Session, params: dict) -> dict:
@@ -1472,7 +1472,7 @@ class Daemon:
         if t is not None:
             t.join(timeout=timeout)
 
-    def shutdown(self) -> dict:
+    def shutdown(self, actor: str = "daemon", session_id: str | None = None) -> dict:
         if self._closed:
             return {"ok": True, "was_streaming": False}
         was_streaming = self._state == "streaming"
@@ -1490,8 +1490,16 @@ class Daemon:
         self._set_state("idle")
         self._closed = True
         self._shutdown_event.set()
-        self.audit("daemon", "shutdown", {"was_streaming": was_streaming}, "ok")
+        args: dict[str, Any] = {"was_streaming": was_streaming}
+        if session_id is not None:
+            # attribute the lifecycle action to the requesting session (LBK-30)
+            args["session_id"] = session_id
+        self.audit(actor, "shutdown", args, "ok")
         return {"ok": True, "was_streaming": was_streaming}
 
     def rpc_shutdown(self, session: Session, params: dict) -> dict:
-        return self.shutdown()
+        """Admin-only (LBK-30): shutdown is a lifecycle action, not an always-live safety
+        action (abort is). Like grant_access/mint_grant it requires the human admin
+        channel, so a read/design/machine agent session can never kill the daemon."""
+        self._require_admin(session, "shutdown")
+        return self.shutdown(actor=session.actor, session_id=session.id)

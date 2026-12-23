@@ -295,20 +295,34 @@ def test_shutdown_closes_daemon_and_refuses_further_ops(tmp_path):
     d.handle(s, "attach", {"port": "FAKE0"})
     assert d.closed is False and not d.shutdown_event.is_set()
 
-    res = d.handle(s, "shutdown", {})
+    # LBK-30: an agent session (even at machine level) can never shut the daemon down
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "shutdown", {})
+    assert exc.value.code == -32001 and "admin-only" in exc.value.message
+    assert d.closed is False and d._streamer is not None
+
+    res = d.handle(h.admin, "shutdown", {})
     assert res == {"ok": True, "was_streaming": False}
     assert d.closed is True and d.shutdown_event.is_set()
     assert d._streamer is None and d.state == "idle"
 
-    # a closed daemon refuses everything except abort and an idempotent shutdown
+    # a closed daemon refuses everything except abort and an idempotent admin shutdown
     with pytest.raises(RpcError) as exc:
         d.handle(s, "attach", {"port": "FAKE0"})
     assert exc.value.code == ERR_STATE and "shut down" in exc.value.message
     assert d.handle(s, "abort", {})["aborted"] is True
-    assert d.handle(s, "shutdown", {}) == {"ok": True, "was_streaming": False}
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "shutdown", {})
+    assert exc.value.code == -32001  # still admin-only after close
+    assert d.handle(h.admin, "shutdown", {}) == {"ok": True, "was_streaming": False}
     audit = [json.loads(line) for line in (h.roots.logs_dir / "audit.jsonl").read_text().splitlines()]
-    assert [a["action"] for a in audit].count("shutdown") == 1
+    assert [a["action"] for a in audit].count("shutdown") == 3  # 2 denied:admin + the one ok
     assert any(a["action"] == "attach" and a["result"] == "denied:closed" for a in audit)
+    denied = [a for a in audit if a["action"] == "shutdown" and a["result"] == "denied:admin"]
+    assert len(denied) == 2
+    done = [a for a in audit if a["action"] == "shutdown" and a["result"] == "ok"]
+    assert len(done) == 1 and done[0]["actor"] == h.admin.actor
+    assert done[0]["args"]["session_id"] == h.admin.id
 
 
 def test_serve_process_exits_on_shutdown_rpc_and_removes_daemon_json(tmp_path, capsys):
@@ -329,6 +343,13 @@ def test_serve_process_exits_on_shutdown_rpc_and_removes_daemon_json(tmp_path, c
         assert info_path.is_file()
         with DaemonClient("127.0.0.1", info["port"], timeout=5) as c:
             assert c.call("ping")["pong"] is True
+            # LBK-30: the agent port refuses shutdown; the human admin port allows it
+            from laserbeakd.rpc import RpcCallError
+
+            with pytest.raises(RpcCallError) as exc:
+                c.call("shutdown")
+            assert exc.value.code == -32001
+        with DaemonClient("127.0.0.1", info["admin_port"], timeout=5) as c:
             assert c.call("shutdown") == {"ok": True, "was_streaming": False}
         assert proc.wait(timeout=10) == 0, "serve did not exit after the shutdown RPC"
         assert not info_path.exists(), "daemon.json left behind after shutdown"

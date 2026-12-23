@@ -306,13 +306,24 @@ def test_shutdown_graceful_and_audit(h):
     d = h.daemon
     s = h.machine_session()
     d.handle(s, "attach", {"port": "FAKE0"})
-    res = d.handle(s, "shutdown", {})
+    # LBK-30: shutdown is admin-channel only; the agent-facing machine session is refused
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "shutdown", {})
+    assert exc.value.code == ERR_PERMISSION
+    assert d.closed is False
+    res = d.handle(h.admin, "shutdown", {})
     assert res == {"ok": True, "was_streaming": False}
     assert d._streamer is None and d.state == "idle"
     audit = [json.loads(line) for line in (h.roots.logs_dir / "audit.jsonl").read_text().splitlines()]
     actions = [a["action"] for a in audit]
     assert "grant_access" in actions and "shutdown" in actions  # noqa: E501
     assert audit[-1]["action"] == "shutdown"
+    # attributing the lifecycle action to the requesting session (LBK-30)
+    assert audit[-1]["actor"] == h.admin.actor
+    assert audit[-1]["args"]["session_id"] == h.admin.id
+    assert any(
+        a["action"] == "shutdown" and a["result"] == "denied:admin" for a in audit
+    )
 
 
 def test_rpc_server_roundtrip_and_session_persistence(tmp_path):

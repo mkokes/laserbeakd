@@ -626,3 +626,148 @@ def test_mcp_probe_description_is_not_read_only_and_surface_is_16():
     names = sorted(t.name for t in asyncio.run(server.list_tools()))
     assert len(names) == 16 and "probe" in names
     assert "shutdown" not in names and "grant_access" not in names and "mint_grant" not in names
+
+
+# --------------------------------------------------------------------------- #
+# LBK-30: shutdown at read level + HTTP facade dispatched any method at read level
+# --------------------------------------------------------------------------- #
+def _http(port, path, payload=None, headers=None, timeout=5):
+    import urllib.error
+    import urllib.request
+
+    url = f"http://127.0.0.1:{port}{path}"
+    data = None
+    hdrs = dict(headers or {})
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        hdrs["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=hdrs)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def test_read_level_shutdown_refused_over_the_rpc_socket(tmp_path):
+    from laserbeakd.rpc import DaemonClient, DaemonServer, RpcCallError
+
+    h = Harness(tmp_path)
+    server = DaemonServer(h.daemon, port=0)
+    server.start()
+    try:
+        with DaemonClient("127.0.0.1", server.port, timeout=5) as c:
+            assert c.call("get_status")["session_level"] == "read"
+            with pytest.raises(RpcCallError) as exc:
+                c.call("shutdown")
+            assert exc.value.code == -32001
+            assert "admin-only" in exc.value.message
+            # abort stays always-live at read level
+            assert c.call("abort")["aborted"] is True
+        assert h.daemon.closed is False
+        admin_server = DaemonServer(h.daemon, port=0, admin=True, publish=False)
+        admin_server.start()
+        try:
+            with DaemonClient("127.0.0.1", admin_server.port, timeout=5) as c:
+                assert c.call("shutdown") == {"ok": True, "was_streaming": False}
+            assert h.daemon.closed is True
+        finally:
+            admin_server.stop()
+    finally:
+        server.stop()
+    recs = _audit(h)
+    assert any(r["action"] == "shutdown" and r["result"] == "denied:admin" for r in recs)
+    ok = [r for r in recs if r["action"] == "shutdown" and r["result"] == "ok"]
+    assert len(ok) == 1
+    # the audit names the requesting session, not a generic 'daemon' actor
+    assert ok[0]["actor"] == "admin" and ok[0]["args"]["session_id"]
+    assert ok[0]["args"]["session_id"] != "daemon"
+
+
+def test_http_facade_refuses_shutdown_and_privileged_or_unknown_methods(tmp_path):
+    from laserbeakd.http_api import HTTP_ALLOWED_METHODS, HttpApiServer
+    from laserbeakd.mcp import TOOL_DESCRIPTIONS
+
+    # the facade allowlist is exactly the 16 agent tools plus ping
+    assert set(TOOL_DESCRIPTIONS) <= HTTP_ALLOWED_METHODS
+    assert HTTP_ALLOWED_METHODS - set(TOOL_DESCRIPTIONS) == {"ping"}
+    assert "shutdown" not in HTTP_ALLOWED_METHODS
+    assert "grant_access" not in HTTP_ALLOWED_METHODS
+    assert "mint_grant" not in HTTP_ALLOWED_METHODS
+    assert "arm_job" not in HTTP_ALLOWED_METHODS
+
+    h = Harness(tmp_path)
+    d = h.daemon
+    server = HttpApiServer(d, host="127.0.0.1", port=0)
+    info = server.start()
+    try:
+        def rpc(method, params=None, headers=None, req_id=1):
+            return _http(
+                info["port"],
+                "/rpc",
+                {"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}},
+                headers=headers,
+            )[1]
+
+        # ephemeral read session (no header) cannot shut the daemon down or elevate
+        for method, params in (
+            ("shutdown", {}),
+            ("grant_access", {"level": "machine"}),
+            ("mint_grant", {"kind": "send", "scope": {"job_id": "x"}}),
+            ("arm_job", {"job_id": "x"}),
+        ):
+            resp = rpc(method, params)
+            assert resp["error"]["code"] == -32001, f"{method} was not refused over HTTP"
+        assert d.closed is False
+        # a persistent header session is still refused (read level)
+        hdr = {"X-Laserbeak-Session": "client-a"}
+        resp = rpc("shutdown", headers=hdr)
+        assert resp["error"]["code"] == -32001 and d.closed is False
+        # even a machine-level HTTP session is refused shutdown: admin-only
+        server._sessions["client-a"].level = "machine"
+        resp = rpc("shutdown", headers=hdr)
+        assert resp["error"]["code"] == -32001 and d.closed is False
+        # unknown method is a plain method-not-found, and it is not dispatched
+        resp = rpc("definitely_not_a_method")
+        assert resp["error"]["code"] == -32601 and "not found" in resp["error"]["message"]
+        # the per-method access map is enforced at the facade: machine-only tool at read
+        resp = rpc("home")
+        assert resp["error"]["code"] == -32001
+        # allowed agent tools still work at read level
+        assert rpc("ping")["result"]["pong"] is True
+        assert rpc("get_status")["result"]["state"] == "idle"
+        assert rpc("list_jobs")["result"] == {"jobs": []}
+        # batch requests are gated item by item
+        reqs = [
+            {"jsonrpc": "2.0", "id": 10, "method": "ping", "params": {}},
+            {"jsonrpc": "2.0", "id": 11, "method": "shutdown", "params": {}},
+        ]
+        _, batch = _http(info["port"], "/rpc", reqs)
+        by_id = {r["id"]: r for r in batch}
+        assert by_id[10]["result"]["pong"] is True
+        assert by_id[11]["error"]["code"] == -32001
+        assert d.closed is False
+        # a notification (no id) for a refused method gets no response and no effect
+        _, nothing = _http(
+            info["port"], "/rpc",
+            {"jsonrpc": "2.0", "method": "shutdown", "params": {}},
+        )
+        assert nothing.get("error", {}).get("code") in (-32001, None)
+        assert d.closed is False
+    finally:
+        server.stop()
+    recs = _audit(h)
+    assert any(r["action"] == "shutdown" and r["result"] == "denied:facade" for r in recs)
+    assert any(r["action"] == "grant_access" and r["result"] == "denied:facade" for r in recs)
+    assert any(r["action"] == "arm_job" and r["result"] == "denied:facade" for r in recs)
+
+
+def test_admin_shutdown_still_works_after_http_refusal(tmp_path):
+    h = Harness(tmp_path)
+    d = h.daemon
+    admin = Session(actor="admin", admin=True)
+    assert d.closed is False
+    assert d.handle(admin, "shutdown", {}) == {"ok": True, "was_streaming": False}
+    assert d.closed is True
+    rec = [r for r in _audit(h) if r["action"] == "shutdown"][-1]
+    assert rec["actor"] == "admin" and rec["args"]["session_id"] == admin.id
