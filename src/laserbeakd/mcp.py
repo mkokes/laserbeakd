@@ -25,7 +25,12 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "get_job": "Read-only exact job progress (lines done/total, percent, state) by job_id for reattach/resync.",
     "list_jobs": "Read-only list of job ids in the data root, newest first.",
     "detect_device": "Read-only USB serial port census with VID/PID and profile match; never opens or resets a port.",
-    "probe": "Read-only GRBL probe of a serial port: drains reset boot noise, reads banner/$I/$$/? and returns parsed info.",
+    "probe": (
+        "GRBL probe of a serial port (refused while a job runs or on the port the daemon "
+        "already owns): drains reset boot noise, reads banner/$I/$$/? and returns parsed "
+        "info. NOT read-only - if the board stays silent it sends one Ctrl-X soft reset "
+        "(0x18), reported as reset_used, which can reset the controller and clears homed."
+    ),
     "list_machines": "Read-only list of stored machine profiles with active/detected/connected flags and ambiguous VID/PID ties.",
     "use_machine": "Select the active machine (writes config/active.json); refused while a job is running.",
     "get_profile": "Read-only structured machine profile (work area, S scale, $ settings) plus material presets.",

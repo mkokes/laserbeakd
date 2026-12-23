@@ -56,7 +56,11 @@ tmp/
   (`drain`/`nudge`/`soft_reset`/empty), `reset_used` and `timings` (`settle_s`,
   `drain_s`, `banner_s`, `first_response_s`, `total_s`). A DTR/RTS toggle on this
   board only produces garbage boot output — do not rely on it. Disable sleep /
-  USB selective suspend during long jobs.
+  USB selective suspend during long jobs. `probe` is therefore **not read-only**: it can
+  send one Ctrl-X soft reset, so the daemon refuses it while a job is running or against
+  the port it already owns (detach first), serialises it with the serial lock, clamps its
+  `timeout`/`settle`, audits it (`result: soft_reset` when 0x18 was sent) and clears the
+  daemon's `homed` flag whenever a reset was actually sent.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears

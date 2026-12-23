@@ -203,13 +203,15 @@ def probe(
 ) -> ProbeResult:
     """Open the port, drain boot noise, elicit a banner if needed, then query $I / $$ / ?
 
-    Read-only (the only reset is a Ctrl-X soft reset, issued only when the board stays
-    silent). Reset-on-open is not universal: on the Hanboost T1 Pro (CH340 + ESP32 GRBL
-    1.1h fork) opening the port with pyserial defaults (DTR/RTS asserted) emits nothing.
-    So the probe drains `settle` seconds for boards that do reset on open, nudges with a
-    blank line, and if no banner answers sends Ctrl-X (0x18) to elicit one. A live
-    controller that still answers `$I`/`$$` is accepted bannerless. `banner_source`,
-    `reset_used` and `timings` report what the board actually needed.
+    NOT read-only: the probe may send one Ctrl-X (0x18) soft reset, so it is
+    state-mutating. Reset-on-open is not universal: on the Hanboost T1 Pro (CH340 + ESP32
+    GRBL 1.1h fork) opening the port with pyserial defaults (DTR/RTS asserted) emits
+    nothing. So the probe drains `settle` seconds for boards that do reset on open, nudges
+    with a blank line, and if no banner answers sends Ctrl-X (0x18) to elicit one — which
+    clears the controller's position reference (the daemon refuses this while a job runs
+    or on the port it owns and clears `_homed` when a reset was sent). A live controller
+    that still answers `$I`/`$$` is accepted bannerless. `banner_source`, `reset_used` and
+    `timings` report what the board actually needed.
     """
     factory = serial_factory or _default_factory
     result = ProbeResult(port=port)

@@ -10,6 +10,7 @@ import pytest
 
 from laserbeakd.daemon import (
     Daemon,
+    RpcError,
     Session,
     job_queued_motion_s,
     queued_motion_budget_s,
@@ -476,3 +477,152 @@ def test_prepare_job_clamps_a_preset_feed_up_to_the_profile_floor(tmp_path):
     assert res["feed_mm_per_min"] == 300.0  # clamped up to min_feed_mm_per_min
     gcode = (h.roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="utf-8")
     assert "F300" in gcode and "F60" not in gcode
+
+
+# --------------------------------------------------------------------------- #
+# LBK-29: probe is state-mutating (Ctrl-X) but was read-level and ungated
+# --------------------------------------------------------------------------- #
+def test_probe_is_refused_while_a_job_is_streaming(tmp_path):
+    h = Harness(tmp_path, fake_kwargs={"reply_delay": 0.05}, stream_timeout=0.5)
+    long_gcode = "G21\nG90\nM5\n" + "".join("G1 X10 Y10 F300\n" for _ in range(20)) + "M5\n"
+    d, s, job = h.start_stream(gcode=long_gcode)
+    deadline = time.time() + 5
+    while time.time() < deadline and d._job is not None and d._job.lines_done < 2:
+        time.sleep(0.005)
+    assert d.state == "streaming"
+    before = len(_written(h))
+    reader = h.session("read")
+    with pytest.raises(RpcError) as exc:
+        d.handle(reader, "probe", {"port": "FAKE0", "settle": 0.01, "timeout": 0.2})
+    assert exc.value.code == -32003
+    assert "job is running" in exc.value.message
+    assert b"\x18" not in _written(h)[before:], "a refused probe must not reset the controller"
+    d.handle(reader, "abort", {})
+    d.wait_for_job(timeout=5)
+    assert any(a["action"] == "probe" and a["result"] == "denied:busy" for a in _audit(h))
+
+
+def test_probe_is_refused_on_the_attached_port_even_when_idle(tmp_path):
+    h = Harness(tmp_path, fake_kwargs={"reset_on_open": False, "banner_on_nudge": False})
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    assert d._homed is True
+    reader = h.session("read")
+    before = len(_written(h))
+    for port in ("FAKE0", "fake0"):  # case-insensitive match on the owned port
+        with pytest.raises(RpcError) as exc:
+            d.handle(reader, "probe", {"port": port, "settle": 0.01, "timeout": 0.2})
+        assert exc.value.code == -32003
+        assert "owns that port" in exc.value.message
+    assert b"\x18" not in _written(h)[before:]
+    assert d._homed is True
+    assert any(a["action"] == "probe" and a["result"] == "denied:attached" for a in _audit(h))
+    # detaching releases the port; probing it is then a normal, audited probe
+    d.detach()
+    out = d.handle(reader, "probe", {"port": "FAKE0", "settle": 0.01, "timeout": 0.3})
+    assert out["ok"] is True
+    rec = [a for a in _audit(h) if a["action"] == "probe"][-1]
+    assert rec["result"] == "soft_reset" and rec["args"]["reset_used"] is True
+    assert rec["actor"] == reader.actor
+
+
+def test_probe_reset_on_another_port_clears_homed_and_is_audited(tmp_path):
+    # T1 Pro style: attached to FAKE0 (homed), probe FAKE1 which needs a Ctrl-X reset.
+    h = Harness(tmp_path)
+    per_port: dict[str, list] = {}
+
+    def factory(**kw):
+        port = kw.get("port", "FAKE0")
+        kw2 = {"boot_noise": []}
+        if port == "FAKE1":
+            kw2.update(reset_on_open=False, banner_on_nudge=False)  # requires the reset
+        f = FakeGrblSerial(**kw2)
+        per_port.setdefault(port, []).append(f)
+        h.fakes.append(f)
+        return f
+
+    h.daemon.serial_factory = factory
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    assert d._homed is True
+    reader = h.session("read")
+    out = d.handle(reader, "probe", {"port": "FAKE1", "settle": 0.02, "timeout": 0.3})
+    assert out["ok"] is True and out["reset_used"] is True
+    assert out["banner_source"] == "soft_reset"
+    assert b"\x18" in b"".join(per_port["FAKE1"][0].written)
+    assert d._homed is False, "a probe reset must not leave homed stale"
+    rec = [a for a in _audit(h) if a["action"] == "probe"][-1]
+    assert rec["result"] == "soft_reset" and rec["args"]["reset_used"] is True
+    assert rec["actor"] == reader.actor
+
+
+def test_probe_without_reset_leaves_homed_and_writes_no_ctrlx(tmp_path):
+    # Non-mutating path unchanged: a board that banners on open needs no reset.
+    h = Harness(tmp_path)
+    per_port: dict[str, list] = {}
+
+    def factory(**kw):
+        port = kw.get("port", "FAKE0")
+        f = FakeGrblSerial(boot_noise=[], reset_on_open=(port == "FAKE1"))
+        per_port.setdefault(port, []).append(f)
+        h.fakes.append(f)
+        return f
+
+    h.daemon.serial_factory = factory
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    reader = h.session("read")
+    out = d.handle(reader, "probe", {"port": "FAKE1", "settle": 0.02, "timeout": 0.3})
+    assert out["ok"] is True and out["reset_used"] is False
+    assert out["banner_source"] in ("drain", "nudge")
+    assert b"\x18" not in b"".join(per_port["FAKE1"][0].written)
+    assert d._homed is True, "a non-mutating probe must not clear homed"
+    rec = [a for a in _audit(h) if a["action"] == "probe"][-1]
+    assert rec["result"] == "ok" and rec["args"]["reset_used"] is False
+
+
+def test_probe_timeout_and_settle_are_bounded(tmp_path):
+    h = Harness(tmp_path)
+    d = h.daemon
+    reader = h.session("read")
+    out = d.handle(reader, "probe", {"port": "FAKE1", "timeout": 10_000, "settle": 10_000})
+    assert out["ok"] is True
+    assert out["timeout_s"] == 5.0 and out["settle_s"] == 3.0  # clamped
+    assert out["timings"]["settle_s"] == 3.0
+    rec = [a for a in _audit(h) if a["action"] == "probe"][-1]
+    assert rec["args"]["timeout_s"] == 5.0 and rec["args"]["settle_s"] == 3.0
+    # lower bound: negative/zero timeout is clamped, zero settle is allowed
+    out2 = d.handle(reader, "probe", {"port": "FAKE2", "timeout": -5, "settle": 0})
+    assert out2["timeout_s"] == 0.1 and out2["settle_s"] == 0.0
+    for bad in ("soon", None, float("nan")):
+        params = {"port": "FAKE3"}
+        if bad is not None:
+            params["timeout"] = bad
+        else:
+            params["timeout"] = "x"
+        with pytest.raises(RpcError) as exc:
+            d.handle(reader, "probe", params)
+        assert exc.value.code == -32602
+    with pytest.raises(RpcError):
+        d.handle(reader, "probe", {"port": "FAKE3", "baud": -1})
+
+
+def test_mcp_probe_description_is_not_read_only_and_surface_is_16():
+    from laserbeakd.mcp import TOOL_DESCRIPTIONS, build_mcp_server
+
+    assert len(TOOL_DESCRIPTIONS) == 16
+    desc = TOOL_DESCRIPTIONS["probe"]
+    assert "Read-only" not in desc
+    assert "NOT read-only" in desc and "reset_used" in desc
+    server = build_mcp_server(lambda m, p: {})
+    import asyncio
+
+    names = sorted(t.name for t in asyncio.run(server.list_tools()))
+    assert len(names) == 16 and "probe" in names
+    assert "shutdown" not in names and "grant_access" not in names and "mint_grant" not in names

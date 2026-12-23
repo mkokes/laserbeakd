@@ -235,6 +235,17 @@ _FEED_RE = re.compile(r"F(-?\d+(?:\.\d+)?)")
 _SPEED_RE = re.compile(r"S(-?\d+(?:\.\d+)?)")
 _PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
 
+# LBK-29: bounds for the caller-supplied probe timing knobs. `probe` can send a Ctrl-X
+# soft reset, so an unbounded timeout/settle from an agent would hold the serial lock and
+# the controller's reset line for an arbitrary time.
+PROBE_TIMEOUT_RANGE_S = (0.1, 5.0)
+PROBE_SETTLE_RANGE_S = (0.0, 3.0)
+
+
+def _same_port(a: str, b: str) -> bool:
+    """Case/whitespace-insensitive port compare (`com8` == `COM8`; `/dev/ttyUSB0` exact)."""
+    return a.strip().lower() == b.strip().lower()
+
 
 _MOVE_RE = re.compile(r"^(G0|G1)(?=\s|$|[XYZFS])")
 _LASER_ON_RE = re.compile(r"^M[34](?=\s|$|S)")
@@ -766,18 +777,73 @@ class Daemon:
         return {"ports": [c.to_dict() for c in cands]}
 
     def rpc_probe(self, session: Session, params: dict) -> dict:
+        """Probe a serial port. NOT read-only: it may send one Ctrl-X soft reset (LBK-29).
+
+        Gated like the state-mutating operation it is:
+        - refused while a job is preparing/streaming (a reset would abort the burn),
+        - refused against the port the daemon already owns (attach must have released it),
+        - serialised with `_serial_lock` against attach/detach/stream,
+        - `timeout`/`settle` are clamped to PROBE_*_RANGE_S,
+        - audited (result `soft_reset` when 0x18 was actually sent), and `_homed` is
+          cleared whenever a reset was sent because the position reference is gone.
+        """
         port = params.get("port")
         if not port:
             raise RpcError(ERR_PARAMS, "port is required")
+        port = str(port)
         baud = int(params.get("baud") or 115200)
-        r = probe(
-            port,
-            baud=baud,
-            timeout=float(params.get("timeout", 2.0)),
-            settle=float(params.get("settle", 1.5)),
-            serial_factory=self.serial_factory,
+        if baud <= 0:
+            raise RpcError(ERR_PARAMS, "baud must be positive")
+        try:
+            timeout = float(params.get("timeout", 2.0))
+            settle = float(params.get("settle", 1.5))
+        except (TypeError, ValueError) as e:
+            raise RpcError(ERR_PARAMS, f"timeout/settle must be numbers: {e}") from e
+        if timeout != timeout or settle != settle:  # NaN
+            raise RpcError(ERR_PARAMS, "timeout/settle must be finite numbers")
+        timeout = min(max(timeout, PROBE_TIMEOUT_RANGE_S[0]), PROBE_TIMEOUT_RANGE_S[1])
+        settle = min(max(settle, PROBE_SETTLE_RANGE_S[0]), PROBE_SETTLE_RANGE_S[1])
+        if self.is_job_running():
+            self.audit(session.actor, "probe", {"port": port}, "denied:busy")
+            raise RpcError(
+                ERR_BUSY,
+                "probe refused while a job is running: it can issue a Ctrl-X soft reset",
+            )
+        if self._port is not None and _same_port(port, self._port):
+            self.audit(session.actor, "probe", {"port": port}, "denied:attached")
+            raise RpcError(
+                ERR_BUSY,
+                f"probe refused on {port!r}: the daemon owns that port; detach first",
+            )
+        with self._serial_lock:
+            r = probe(
+                port,
+                baud=baud,
+                timeout=timeout,
+                settle=settle,
+                serial_factory=self.serial_factory,
+            )
+            if r.reset_used:
+                # a soft reset wiped the controller's position reference; never leave a
+                # stale homed flag behind (conservative even when the port name differs)
+                self._homed = False
+        self.audit(
+            session.actor,
+            "probe",
+            {
+                "port": port,
+                "baud": baud,
+                "timeout_s": timeout,
+                "settle_s": settle,
+                "reset_used": r.reset_used,
+                "banner_source": r.banner_source,
+            },
+            "soft_reset" if r.reset_used else ("ok" if r.ok else "error"),
         )
-        return r.to_dict()
+        out = r.to_dict()
+        out["timeout_s"] = timeout
+        out["settle_s"] = settle
+        return out
 
     # ------------------------------------------------------------------ #
     # access / grants
