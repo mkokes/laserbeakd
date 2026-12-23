@@ -153,7 +153,7 @@ An end-to-end integration scenario was executed over loopback TCP against a runn
 
 **Date:** 2026-12-23  
 **Tester:** Mantis (Lead QA Engineer)  
-**Branch:** `feat/mvp` (base commit `bff33ef`, seeding worktree)  
+**Branch:** `feat/mvp` (base commit `bff33ef`; evidence commit `838cd76`)  
 **Hardware:** Hanboost T1 Pro — `USB-SERIAL CH340 (COM8)`, `USB\VID_1A86&PID_7523`, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`, `VER:1.1h.20261006`), 115200 baud, LF  
 **Evidence (committed):** [`docs/qa-live/`](qa-live/) — `20261223-162843-lbk9-square-10mm/`, `20261223-162843-lbk9-abort-240seg/`, `diagnostics/`
 
