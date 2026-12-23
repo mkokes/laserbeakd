@@ -73,7 +73,7 @@ class Transport:
     baud: int = 115200
     line_ending: str = "\n"
     reset_on_open: bool = True
-    settle_s: float = 1.5  # drain window after open/reset (CH340 toggles DTR/RTS → ESP32 reset)
+    settle_s: float = 1.5  # drain window after open (only boards that reset on open emit boot noise)
 
     @classmethod
     def from_dict(cls, d: dict) -> Transport:

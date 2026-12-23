@@ -33,7 +33,10 @@ T1_PRO_DICT: dict = {
         "port_match": {"vid": "1A86", "pid": "7523"},
         "baud": 115200,
         "line_ending": "\n",
-        "reset_on_open": True,
+        # Empirical (live T1 Pro, 2026-12-23): opening COM8 with pyserial defaults
+        # (DTR=True, RTS=True) does NOT reset the ESP32 and emits nothing; a Ctrl-X
+        # soft reset (or DTR toggle) is needed to elicit the banner.
+        "reset_on_open": False,
         "settle_s": 1.5,
     },
     "work_area": {"x": 55, "y": 55, "units": "mm", "origin": "bottom-left", "margin_mm": 0.5},

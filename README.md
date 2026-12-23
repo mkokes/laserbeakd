@@ -44,9 +44,19 @@ tmp/
 
 - **Windows (first-class):** WCH CH340 driver (`CH341SER`) is required; the
   board enumerates as `USB-SERIAL CH340 (COMx)`, VID `1A86` PID `7523`. Serial
-  ports are exclusive — close LaserGRBL/LightBurn. Opening the port toggles
-  DTR/RTS and resets the ESP32; allow ~2 s settle. Disable sleep / USB selective
-  suspend during long jobs.
+  ports are exclusive — close LaserGRBL/LightBurn. Opening the port does **not**
+  reset the T1 Pro's ESP32: with pyserial's defaults (DTR/RTS asserted) a live,
+  idle board emits nothing on open and no banner ever appears, so
+  `transport.reset_on_open` is `false` for `hanboost-t1-pro`. `probe` therefore
+  drains `settle_s` (for boards that do reset on open), nudges with a blank line
+  (the running board answers `ok` only) and, if still no banner, sends a Ctrl-X
+  soft reset (0x18) to elicit `Grbl 1.1h ['$' for help]` (≈1 s later, followed by
+  boot `[MSG:…]` lines); a controller that answers `$I`/`$$` without a banner is
+  accepted as healthy. The probe result reports `banner_source`
+  (`drain`/`nudge`/`soft_reset`/empty), `reset_used` and `timings` (`settle_s`,
+  `drain_s`, `banner_s`, `first_response_s`, `total_s`). A DTR/RTS toggle on this
+  board only produces garbage boot output — do not rely on it. Disable sleep /
+  USB selective suspend during long jobs.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears

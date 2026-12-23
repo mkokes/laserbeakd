@@ -427,7 +427,8 @@ class Daemon:
         settle = self.settle if self.settle is not None else profile.transport.settle_s
         self.detach()
         conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
-        # drain reset-on-open boot noise (CH340 toggles DTR/RTS → ESP32 reboot)
+        # drain whatever the board emits on open (only boards that reset on open emit
+        # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
         deadline = time.monotonic() + settle
         while time.monotonic() < deadline:
             raw = conn.readline()

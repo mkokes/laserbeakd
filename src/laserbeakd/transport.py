@@ -45,10 +45,15 @@ class ProbeResult:
     boot_noise: list[str] = field(default_factory=list)
     ok: bool = False
     error: str = ""
+    banner_source: str = ""  # "drain" | "nudge" | "soft_reset" | "" (live, bannerless)
+    reset_used: bool = False  # probe had to send Ctrl-X to elicit the banner
+    timings: dict[str, float] = field(default_factory=dict)
 
     @property
     def healthy(self) -> bool:
-        return self.ok and bool(self.banner) and bool(self.settings)
+        # A live controller that answers $I/$$ is healthy even when it never emitted a
+        # banner (some ESP32 GRBL forks only banner on reset).
+        return self.ok and bool(self.settings) and bool(self.banner or self.version or self.producer)
 
     def to_dict(self) -> dict:
         d = {
@@ -62,6 +67,9 @@ class ProbeResult:
             "status_raw": self.status_raw,
             "status": dict(self.status),
             "boot_noise": list(self.boot_noise),
+            "banner_source": self.banner_source,
+            "reset_used": self.reset_used,
+            "timings": dict(self.timings),
             "healthy": self.healthy,
             "ok": self.ok,
             "error": self.error,
@@ -176,39 +184,90 @@ def probe(
     settle: float = 1.5,
     serial_factory: Callable[..., Any] | None = None,
 ) -> ProbeResult:
-    """Open the port, drain reset boot noise, then query banner / $I / $$ / ? (read-only)."""
+    """Open the port, drain boot noise, elicit a banner if needed, then query $I / $$ / ?
+
+    Read-only (the only reset is a Ctrl-X soft reset, issued only when the board stays
+    silent). Reset-on-open is not universal: on the Hanboost T1 Pro (CH340 + ESP32 GRBL
+    1.1h fork) opening the port with pyserial defaults (DTR/RTS asserted) emits nothing.
+    So the probe drains `settle` seconds for boards that do reset on open, nudges with a
+    blank line, and if no banner answers sends Ctrl-X (0x18) to elicit one. A live
+    controller that still answers `$I`/`$$` is accepted bannerless. `banner_source`,
+    `reset_used` and `timings` report what the board actually needed.
+    """
     factory = serial_factory or _default_factory
     result = ProbeResult(port=port)
     noise: list[str] = []
+    t0 = time.monotonic()
+    first_response: float | None = None
     try:
         conn = factory(port=port, baudrate=baud, timeout=0.1)
     except Exception as e:  # serial.SerialException and friends
         result.error = f"open failed: {e}"
         return result
     try:
-        # Drain boot noise: opening the port toggles DTR/RTS and resets an ESP32.
-        deadline = time.monotonic() + settle
-        while time.monotonic() < deadline:
-            line = _read_line(conn)
-            if line:
-                noise.append(line)
-            else:
-                time.sleep(0.01)
 
         def write_line(text: str) -> None:
             conn.write((text + _LINE_ENDING).encode("ascii"))
             conn.flush()
 
-        # Nudge with an LF; the reply is the banner (or nothing on a silent port).
-        write_line("")
-        found, line = _read_until(
-            conn, lambda ln: bool(parse_banner(ln)), timeout, sink=noise, stop_on_error=False
-        )
-        if not found:
-            result.boot_noise = noise
-            result.error = "no GRBL banner within timeout"
-            return result
-        result.banner = parse_banner(line)
+        def mark(line: str) -> None:
+            nonlocal first_response
+            if line and first_response is None:
+                first_response = time.monotonic() - t0
+        # 1. Drain whatever the board emits on open (boards that reset on open).
+        drained: list[str] = []
+        deadline = time.monotonic() + settle
+        while time.monotonic() < deadline:
+            line = _read_line(conn)
+            if line:
+                mark(line)
+                drained.append(line)
+                noise.append(line)
+            else:
+                time.sleep(0.01)
+        result.timings["settle_s"] = round(settle, 3)
+        result.timings["drain_s"] = round(time.monotonic() - t0, 3)
+
+        banner_line = next((ln for ln in drained if parse_banner(ln)), "")
+        source = "drain" if banner_line else ""
+
+        # 2. Nudge with an LF: a board that resets on open or welcomes on a blank line
+        #    answers with its banner; a quiet running board answers `ok` only.
+        if not banner_line:
+            write_line("")
+            found, line = _read_until(
+                conn,
+                lambda ln: bool(parse_banner(ln)),
+                min(timeout, 0.5),
+                sink=noise,
+                stop_on_error=False,
+            )
+            if noise:
+                mark(noise[-1])
+            if found:
+                banner_line, source = line, "nudge"
+
+        # 3. Still no banner: elicit one with a Ctrl-X soft reset (bounded).
+        if not banner_line:
+            conn.write(b"\x18")
+            conn.flush()
+            result.reset_used = True
+            found, line = _read_until(
+                conn,
+                lambda ln: bool(parse_banner(ln)),
+                timeout,
+                sink=noise,
+                stop_on_error=False,
+            )
+            if noise:
+                mark(noise[-1])
+            if found:
+                banner_line, source = line, "soft_reset"
+
+        if banner_line:
+            result.banner = parse_banner(banner_line)
+            result.banner_source = source
+        result.timings["banner_s"] = round(time.monotonic() - t0, 3)
 
         # Drain any trailing ok/banner lines already queued after the banner.
         while _read_line(conn):
@@ -224,9 +283,16 @@ def probe(
             timeout,
             sink=info_lines,
         )
+        if info_lines:
+            mark(info_lines[-1])
         if not found:
-            result.error = f"$I failed: {line or 'timeout'}"
             result.boot_noise = noise
+            result.timings["total_s"] = round(time.monotonic() - t0, 3)
+            result.error = (
+                f"no GRBL banner or $I reply within timeout: {line or 'timeout'}"
+                if not result.banner
+                else f"$I failed: {line or 'timeout'}"
+            )
             return result
         for ln in info_lines:
             m = _INFO_RE.match(ln.strip())
@@ -249,6 +315,7 @@ def probe(
         if not found:
             result.error = f"$$ failed: {line or 'timeout'}"
             result.boot_noise = noise
+            result.timings["total_s"] = round(time.monotonic() - t0, 3)
             return result
         for ln in setting_lines:
             m = _SETTING_RE.match(ln.strip())
@@ -271,10 +338,14 @@ def probe(
             result.status = parse_status(line)
 
         result.boot_noise = noise
+        result.timings["total_s"] = round(time.monotonic() - t0, 3)
+        if first_response is not None:
+            result.timings["first_response_s"] = round(first_response, 3)
         result.ok = True
         return result
     except Exception as e:
         result.boot_noise = noise
+        result.timings["total_s"] = round(time.monotonic() - t0, 3)
         result.error = f"probe failed: {e}"
         return result
     finally:

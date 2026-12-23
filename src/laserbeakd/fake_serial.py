@@ -52,6 +52,8 @@ class FakeGrblSerial:
         error_on: str | None = None,
         laser_sync: bool = False,
         rapid_feed: float = 1000.0,
+        reset_on_open: bool = True,
+        banner_on_nudge: bool = True,
     ):
         self.banner = banner
         self.producer = producer
@@ -82,7 +84,9 @@ class FakeGrblSerial:
         self._welcomed = False
         self._line_count = 0
         self._lock = threading.Lock()
-        self._reset_pending = True  # opening the port resets the ESP32
+        # opening the port resets the ESP32 (not all boards do: the T1 Pro does not)
+        self._reset_pending = reset_on_open
+        self._banner_on_nudge = banner_on_nudge
         # planner / modal model (only meaningful when laser_sync models firmware sync)
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
@@ -173,7 +177,8 @@ class FakeGrblSerial:
     def _on_reset(self) -> None:
         for n in self.boot_noise:
             self._emit(n)
-        self._emit(self.banner)
+        if self.banner:
+            self._emit(self.banner)
         self.state = "Idle"
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
@@ -256,7 +261,8 @@ class FakeGrblSerial:
         if cmd == "":
             if not self._welcomed:
                 self._welcomed = True
-                self._emit(self.banner)
+                if self._banner_on_nudge and self.banner:
+                    self._emit(self.banner)
             self._emit("ok")
             return
         self._line_count += 1

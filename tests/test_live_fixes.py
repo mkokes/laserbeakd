@@ -11,7 +11,7 @@ from laserbeakd.jobs import create_job
 from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import T1_PRO_DICT, ProfileStore
-from laserbeakd.transport import GrblStreamer, GrblTimeout, MotionModel
+from laserbeakd.transport import GrblStreamer, GrblTimeout, MotionModel, probe
 
 # 13 executable lines, same shape as the live job 20261223-162843-lbk9-square-10mm
 # (2 mm square at F600 so the queued motion is ~0.8 s instead of ~8 s).
@@ -176,3 +176,102 @@ def test_streamer_bed_size_backlog_is_covered_on_t1_pro(tmp_path):
     motion.note("G1 X54.500 Y54.500", t)
     assert motion.note("M5", t) is True
     assert motion.remaining(t) == pytest.approx(21.7, abs=0.1)
+
+
+# --------------------------------------------------------------------------- #
+# LBK-19: probe banner acquisition on a running (no reset-on-open) T1 Pro
+# --------------------------------------------------------------------------- #
+def test_probe_t1_pro_banner_only_after_soft_reset():
+    # Running T1 Pro: no reset on open, blank-line nudge answers `ok` only, the banner
+    # appears only after a Ctrl-X soft reset.
+    conn = None
+
+    def factory(**kw):
+        nonlocal conn
+        conn = FakeGrblSerial(boot_noise=[], reset_on_open=False, banner_on_nudge=False)
+        return conn
+
+    r = probe("COM8", timeout=0.3, settle=0.05, serial_factory=factory)
+    assert r.ok and r.healthy
+    assert r.banner == "Grbl 1.1h"
+    assert r.banner_source == "soft_reset" and r.reset_used is True
+    assert r.producer == "THMG LS WIFI V1.1" and r.version.startswith("1.1h")
+    assert r.settings["30"] == 1000 and r.settings["32"] == 1 and r.settings["130"] == 55
+    assert r.status["state"] == "Idle"
+    assert r.error == ""
+    # the probe really sent Ctrl-X and reports its timings
+    assert b"\x18" in b"".join(conn.written)
+    for key in ("settle_s", "drain_s", "banner_s", "first_response_s", "total_s"):
+        assert key in r.timings
+    assert r.timings["total_s"] >= r.timings["banner_s"] >= 0
+    assert r.to_dict()["banner_source"] == "soft_reset"
+
+
+def test_probe_bannerless_live_board_is_accepted():
+    # Board that never emits a banner but answers $I / $$ / ? : live, not healthy=false.
+    def factory(**kw):
+        return FakeGrblSerial(boot_noise=[], banner="", reset_on_open=False)
+
+    r = probe("COM8", timeout=0.3, settle=0.05, serial_factory=factory)
+    assert r.ok and r.healthy
+    assert r.banner == "" and r.banner_source == ""
+    assert r.producer == "THMG LS WIFI V1.1" and r.version.startswith("1.1h")
+    assert r.settings["110"] == 1000 and r.settings["22"] == 1
+    assert r.status["state"] == "Idle"
+    assert r.error == ""
+
+
+def test_probe_dead_board_fails_cleanly():
+    # Board that never answers anything: bounded, clean failure (no banner, no $I).
+    t0 = time.monotonic()
+    r = probe("COM9", timeout=0.3, settle=0.05, serial_factory=lambda **kw: _Silent())
+    elapsed = time.monotonic() - t0
+    assert not r.ok and not r.healthy
+    assert r.banner == "" and r.settings == {} and r.status == {}
+    assert "no GRBL banner" in r.error
+    assert elapsed < 3.0, f"probe hung for {elapsed:.2f}s on a dead board"
+    assert "total_s" in r.timings
+
+
+class _Silent:
+    """A dead port: writes are accepted, nothing is ever read back."""
+
+    closed = False
+
+    def write(self, data):
+        return len(data)
+
+    def flush(self):
+        return None
+
+    def readline(self):
+        return b""
+
+    def close(self):
+        self.closed = True
+
+
+def test_probe_rpc_reports_banner_source_and_timings(tmp_path):
+    h = Harness(tmp_path, fake_kwargs={"reset_on_open": False, "banner_on_nudge": False})
+    s = Session(actor="agent")
+    h.daemon.register_session(s)
+    out = h.daemon.handle(s, "probe", {"port": "FAKE0", "settle": 0.05, "timeout": 0.3})
+    assert out["ok"] is True and out["healthy"] is True
+    assert out["banner"] == "Grbl 1.1h"
+    assert out["banner_source"] == "soft_reset" and out["reset_used"] is True
+    assert out["settings"]["30"] == 1000 and "total_s" in out["timings"]
+
+
+def test_t1_pro_profile_reset_on_open_is_false(tmp_path):
+    p = MachineProfile.from_dict(T1_PRO_DICT)
+    assert p.transport.reset_on_open is False
+    assert MachineProfile.from_dict(p.to_dict()).transport.reset_on_open is False
+    assert p.transport.settle_s == 1.5
+    roots = resolve_roots(data_dir=tmp_path)
+    store = ProfileStore(roots)
+    store.seed_defaults()
+    assert store.get_machine("hanboost-t1-pro").transport.reset_on_open is False
+    # the schema default for other boards is unchanged
+    from laserbeakd.profiles import Transport
+
+    assert Transport.from_dict({"type": "serial", "baud": 115200}).reset_on_open is True
