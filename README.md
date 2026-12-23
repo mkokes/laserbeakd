@@ -98,10 +98,16 @@ The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds
 for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
 beam on) until the planner has drained, so the wait for such a line is the base
 `stream_timeout` plus the estimated execution time of the motion already sent (segment
-time from the G-code geometry and feed). That estimate is capped at a full bed traversal
-at the profile's `min_feed_mm_per_min`, which bounds both a legitimate trailing `M5` and
-dead-board detection. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for
-queued motion.
+time from the G-code geometry and feed). That estimate is capped at the larger of a full
+bed traversal at the profile's `min_feed_mm_per_min` and the job's own queued motion time
+at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling — so
+dead-board detection is bounded on every profile, and a legitimate slow-feed job is not
+timed out by a profile-only budget. While such a wait is in progress the streamer polls
+`?`: if the controller reports the beam on (S > 0) with no motion for ~2 s, the daemon
+intervenes exactly like the watchdog (feed hold → M5 → soft reset, `_homed` cleared);
+and the wait may run past the ceiling only while the controller reports the head actually
+moving, so a slow job is not cut off but a silent or parked board still times out within
+the bound. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion.
 
 ## MCP facade, HTTP API, CLI
 

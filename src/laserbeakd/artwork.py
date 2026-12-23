@@ -292,11 +292,12 @@ def emit_gcode(
     margin: float,
     s_max: float,
     feed_max: float,
+    feed_min: float = 1.0,
     header_lines: list[str] | None = None,
 ) -> str:
-    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F capped at feed_max."""
+    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F clamped to [feed_min, feed_max]."""
     power = min(max(float(power_s), 0.0), float(s_max))
-    feed = min(max(float(feed_mm_per_min), 1.0), float(feed_max))
+    feed = min(max(float(feed_mm_per_min), float(feed_min)), float(feed_max))
     passes = max(int(passes), 1)
     safe = clamp_fitted(fitted, bed_x, bed_y, margin)
     lines: list[str] = []
@@ -640,7 +641,13 @@ def prepare_job(
         subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm, no_flip=raster_mode
     )
     power_s = min(float(preset.power_s), float(machine.s_scale.max))
-    feed = min(float(preset.feed_mm_per_min), float(machine.feed_max_mm_per_min))
+    # LBK-28: a preset slower than the profile's min_feed_mm_per_min is clamped up to the
+    # floor (the profile declares it the slowest feed it is qualified to run); the job is
+    # also waited for at its own actual feed, so this is a hygiene bound, not a safety one.
+    feed = min(
+        max(float(preset.feed_mm_per_min), float(machine.min_feed_mm_per_min)),
+        float(machine.feed_max_mm_per_min),
+    )
     passes = int(preset.passes)
     est = estimate_time_s(fitted, feed, passes)
     bbox = fitted_bbox(fitted)
@@ -671,6 +678,7 @@ def prepare_job(
         margin=wa.margin_mm,
         s_max=machine.s_scale.max,
         feed_max=machine.feed_max_mm_per_min,
+        feed_min=machine.min_feed_mm_per_min,
         header_lines=header,
     )
     clamp_issues = clamp_gcode_check(

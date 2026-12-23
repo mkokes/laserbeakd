@@ -11,6 +11,7 @@ import pytest
 from laserbeakd.daemon import (
     Daemon,
     Session,
+    job_queued_motion_s,
     queued_motion_budget_s,
 )
 from laserbeakd.fake_serial import FakeGrblSerial
@@ -298,3 +299,180 @@ def test_flat_waits_and_safety_m5_never_poll():
     s2.motion.note("G1 X10 Y0")
     s2.send_line("M5")
     assert b"?" not in b"".join(conn2.written)
+
+
+# --------------------------------------------------------------------------- #
+# LBK-28: the motion-aware cap under-estimated legitimate slow-feed jobs
+# --------------------------------------------------------------------------- #
+def test_budget_derives_from_the_jobs_own_feed_not_only_the_profile():
+    # audit repro: F60 with a 53.5 mm move on the T1 Pro profile (min_feed 300). The old
+    # profile-only cap was 22 s, so the trailing M5 timed out at 23.3 s and the watchdog
+    # aborted a healthy burn. The budget now follows the job's own motion time.
+    prof = MachineProfile.from_dict(T1_PRO_DICT)
+    assert queued_motion_budget_s(prof) == pytest.approx(22.0)  # profile floor unchanged
+    gcode = (
+        "G21\nG90\nM5\n"
+        "M3 S150\n"
+        "G1 F60\n"
+        "G1 X54.500 Y0.500\n"  # 53.5 mm at F60 = 53.5 s of queued motion
+        "M5\n"
+    )
+    lines = [ln for ln in gcode.splitlines() if ln and not ln.startswith(";")]
+    assert job_queued_motion_s(lines, prof) == pytest.approx(30.0)  # model caps at the ceiling
+    budget = queued_motion_budget_s(prof, lines)
+    assert budget == pytest.approx(30.0)  # was 22.0 before the fix
+    assert budget > 22.0
+    # a job at/above the profile floor keeps the profile budget (no change in behaviour)
+    fast = ["G21", "G90", "M5", "M3 S150", "G1 F600", "G1 X10.000 Y10.000", "M5"]
+    assert queued_motion_budget_s(prof, fast) == pytest.approx(22.0)
+    # and the ceiling still bounds it
+    assert queued_motion_budget_s(prof, lines) <= MAX_QUEUED_MOTION_S
+
+
+def test_slow_job_survives_the_ok_wait_where_the_profile_only_budget_timed_out(tmp_path):
+    # Scaled profile so the test runs in seconds instead of a minute: 20x20 bed with
+    # min_feed = feed_max = 1000 -> old profile budget 40 mm / F1000 = 2.4 s (old
+    # ok-timeout 3.7 s), while F60 over 4 mm queues 4 s. Old code: GrblTimeout -> watchdog.
+    # New code: budget = job's own 4 s -> the trailing M5 is waited for and completes.
+    h = Harness(tmp_path)
+    prof = json.loads(json.dumps(T1_PRO_DICT))
+    prof["id"] = "tiny-bed"
+    prof["name"] = "Tiny bed"
+    prof["work_area"] = {"x": 20, "y": 20, "units": "mm", "origin": "bottom-left", "margin_mm": 0.5}
+    prof["min_feed_mm_per_min"] = 1000
+    h.store.save_machine(MachineProfile.from_dict(prof))
+    h.store.set_active("tiny-bed")
+    h.fake_cls = MovingFake
+    h.fake_kwargs = {"laser_sync": True, "run_spindle": 150, "run_feed": 60}
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F60\n"
+        "G1 X5.000 Y1.000\n"  # 4 mm at F60 = 4 s of queued motion
+        "M5\n"
+    )
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    assert d._streamer.motion.max_queued_s == pytest.approx(2.4)
+    d.handle(s, "home", {})
+    job = h.make_job(gcode=gcode)
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = h.mint("send", {"job_id": job.job_id})
+    d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    assert 4.0 <= d._streamer.motion.max_queued_s < 4.5  # job-derived (4 s move + G0 rapid)
+    d.wait_for_job(timeout=15)
+
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 8
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+    assert d._homed is True
+
+
+def test_audit_f60_53_5mm_job_completes_without_a_watchdog(tmp_path):
+    # The audit's exact geometry: F60 with a 53.5 mm move on the T1 Pro profile. The
+    # fake's planner-drain time is compressed (planner_time_scale) so the suite does not
+    # sleep for the full 53.5 s; the daemon-side model still sees 53.5 s of queued motion
+    # (capped to the 30 s ceiling) and the job must finish Idle with every line acked.
+    h = Harness(
+        tmp_path,
+        fake_cls=MovingFake,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60,
+                     "planner_time_scale": 0.06, "advance_mm_per_s": 1.0},
+        stream_timeout=0.3,
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+    )
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "M3 S150\n"
+        "G1 F60\n"
+        "G1 X54.500 Y0.500\n"  # 53.5 mm at F60
+        "M5\n"
+    )
+    d, s, job = h.start_stream(gcode=gcode)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 7
+    assert d._last_job["errors"] == []
+    assert elapsed >= 1.0, "the fake should have withheld the trailing M5 ok"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+    assert "end_state=Idle" in ev
+
+
+def test_sync_wait_extends_only_while_the_controller_reports_motion():
+    # streamer-level: the budget (1 s) is shorter than the withheld ok (1.8 s).
+    # A moving head (advancing WPos) extends the wait and the ok lands; a stationary
+    # head on the same timing still times out at the budget.
+    def moving(**kw):
+        conn = MovingFake(boot_noise=[], laser_sync=True, run_spindle=300, run_feed=60,
+                          planner_time_scale=0.6, advance_mm_per_s=1.0)
+        s = GrblStreamer(conn, timeout=0.1, max_queued_motion_s=1.0, sync_margin_s=0.1,
+                         sync_poll_s=0.02)
+        conn.reset_input_buffer()
+        s.send_line("M5")
+        s.send_line("G1 F60")
+        s.send_line("G1 X3.000 Y0.000")  # 3 mm at F60 = 3 s queued; ok is not planned-synced
+        return s, conn
+
+    s, conn = moving()
+    t0 = time.monotonic()
+    res = s.send_line("M5", status_observer=lambda st: None)  # base deadline ~1.2 s
+    assert res["ok"] is True
+    assert time.monotonic() - t0 >= 1.5, "the wait must have been extended past the budget"
+    assert b"?" in b"".join(conn.written)
+
+    static = FakeGrblSerial(boot_noise=[], laser_sync=True, planner_time_scale=0.6)
+    s2 = GrblStreamer(static, timeout=0.1, max_queued_motion_s=1.0, sync_margin_s=0.1,
+                      sync_poll_s=0.02)
+    static.reset_input_buffer()
+    s2.send_line("M5")
+    s2.send_line("G1 F60")
+    s2.send_line("G1 X3.000 Y0.000")
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s2.send_line("M5", status_observer=lambda st: None)
+    assert time.monotonic() - t0 < 2.0, "a stationary head must time out at the budget"
+
+
+def test_prepare_job_clamps_a_preset_feed_up_to_the_profile_floor(tmp_path):
+    from laserbeakd.artwork import prepare_job
+    from laserbeakd.profiles import MaterialPreset
+
+    h = Harness(tmp_path)
+    slow = MaterialPreset.from_dict(
+        {
+            "schema_version": 1,
+            "id": "slowwood",
+            "power_s": 300,
+            "feed_mm_per_min": 60,  # below the T1 Pro floor of 300
+            "passes": 1,
+            "thickness_mm": 3.0,
+            "match": {"material": "slowwood", "thickness_mm": 3.0, "machine": "hanboost-t1-pro"},
+        }
+    )
+    h.store.save_material(slow)
+    src = tmp_path / "rect.svg"
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10">'
+        '<rect x="0" y="0" width="20" height="10"/></svg>',
+        encoding="utf-8",
+    )
+    res = prepare_job(h.roots, src, material="slowwood", thickness_mm=3.0)
+    assert res["feed_mm_per_min"] == 300.0  # clamped up to min_feed_mm_per_min
+    gcode = (h.roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="utf-8")
+    assert "F300" in gcode and "F60" not in gcode

@@ -14,7 +14,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from laserbeakd.transport import (
     GrblStreamer,
     GrblTimeout,
     GrblWaitAbort,
+    MotionModel,
     probe,
 )
 
@@ -319,19 +320,40 @@ def _default_factory(**kwargs) -> Any:
     return serial.Serial(**kwargs)
 
 
-def queued_motion_budget_s(profile: MachineProfile, min_job_feed: float | None = None) -> float:
-    """Cap (seconds) for the motion-aware ok-wait: a full bed traversal at the slowest
-    relevant feed, clamped to the absolute ceiling `MAX_QUEUED_MOTION_S` (LBK-26).
+def job_queued_motion_s(lines: Iterable[str], profile: MachineProfile) -> float:
+    """Estimated execution time (s) of the job's motion at the job's own feeds.
 
-    `min_job_feed` is the job's own slowest modal G1 feed: it can only *raise* the budget
-    above the profile's `min_feed_mm_per_min` (a job slower than the profile floor) and
-    never past the ceiling, so a dead board is still detected within a bounded wait.
+    Runs a throw-away `MotionModel` over the job lines with no wall-clock drain, so the
+    result is the queued-motion estimate the streamer would accumulate if every motion
+    line stayed queued until the trailing planner-synced line. Capped by the model's own
+    absolute ceiling.
+    """
+    model = MotionModel(
+        rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+        max_queued_s=MAX_QUEUED_MOTION_S,
+    )
+    now = time.monotonic()
+    for line in lines:
+        model.note(line, now)
+    return model.backlog_s
+
+
+def queued_motion_budget_s(profile: MachineProfile, lines: Iterable[str] | None = None) -> float:
+    """Cap (seconds) for the motion-aware ok-wait: a full bed traversal at the profile's
+    floor feed, raised to the job's own queued-motion time at its actual feeds, and
+    clamped to the absolute ceiling `MAX_QUEUED_MOTION_S` (LBK-26 / LBK-28).
+
+    The profile floor keeps the previous bound for jobs at/above `min_feed_mm_per_min`;
+    the job's own estimate (LBK-28) means a job slower than the profile floor is waited
+    for instead of being timed out by a profile-only budget, while the ceiling keeps
+    dead-board detection bounded. A wait longer than the ceiling still needs positive
+    motion evidence from the in-wait `?` poll (LBK-27).
     """
     bed = profile.work_area.x + profile.work_area.y
-    feed = profile.min_feed_mm_per_min
-    if min_job_feed is not None and min_job_feed > 0:
-        feed = min(feed, min_job_feed)
-    return min(MAX_QUEUED_MOTION_S, bed * 60.0 / feed)
+    budget = min(MAX_QUEUED_MOTION_S, bed * 60.0 / profile.min_feed_mm_per_min)
+    if lines is not None:
+        budget = max(budget, job_queued_motion_s(lines, profile))
+    return min(MAX_QUEUED_MOTION_S, budget)
 
 
 class Daemon:
@@ -973,6 +995,11 @@ class Daemon:
         try:
             folder = self._job_folder or open_job(self.roots, job_id)
             lines = self._read_gcode(folder.gcode_path)
+            # LBK-28: derive the queued-motion budget from the job's own motion at its
+            # actual feeds (floored by the profile bed traversal, ceilinged absolutely),
+            # so a legitimate job slower than min_feed_mm_per_min is not timed out.
+            if self._streamer is not None and self._streamer.motion is not None:
+                self._streamer.motion.max_queued_s = queued_motion_budget_s(profile, lines)
             self._aborted = False
             self._watchdog_reason = None
             self._job_controller = session.id
