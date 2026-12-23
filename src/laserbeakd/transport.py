@@ -531,8 +531,8 @@ class GrblStreamer:
             if planner_sync
             else None
         )
-        self._abort_generation = 0
-        self._abort_at: float | None = None
+        self._reset_generation = 0
+        self._reset_at: float | None = None
 
     # --- low level ---
     def _write(self, data: bytes) -> None:
@@ -576,7 +576,7 @@ class GrblStreamer:
             extra = self.motion.remaining(now) + self.sync_margin_s
         self._write((line + self.line_ending).encode("ascii"))
         deadline = time.monotonic() + self.timeout + extra
-        abort_gen = self._abort_generation
+        reset_gen = self._reset_generation
         messages: list[str] = []
         # Poll `?` only inside an extended (motion-aware) wait and only when the caller
         # gave us an observer: flat waits and safety interventions never poll.
@@ -585,11 +585,12 @@ class GrblStreamer:
         prev_pos: tuple[float, ...] | None = None
         clamped = False
         while time.monotonic() < deadline:
-            if self._abort_generation != abort_gen and self._abort_at is not None:
-                # an abort soft-reset lands while we wait: only allow a short grace for
-                # the reset's own `ok`, then give the caller a bounded timeout
-                deadline = min(deadline, self._abort_at + self.abort_grace_s)
-                abort_gen = self._abort_generation
+            if self._reset_generation != reset_gen and self._reset_at is not None:
+                # an abort or a watchdog soft reset lands while we wait (LBK-21 / LBK-31a):
+                # only allow a short grace for the reset's own `ok`, then give the caller
+                # a bounded timeout instead of holding the worker to the motion budget
+                deadline = min(deadline, self._reset_at + self.abort_grace_s)
+                reset_gen = self._reset_generation
                 clamped = True
                 next_poll = None
             if next_poll is not None and time.monotonic() >= next_poll:
@@ -669,8 +670,17 @@ class GrblStreamer:
         """`~` — resume after feed hold."""
         self._write(b"~")
 
-    def soft_reset(self) -> None:
-        """Ctrl-X (0x18) — soft reset, aborting any active motion/laser."""
+    def soft_reset(self, *, signal: bool = False) -> None:
+        """Ctrl-X (0x18) — soft reset, aborting any active motion/laser.
+
+        `signal=True` is for interventions issued from another thread (the watchdog,
+        LBK-31a): it stamps the reset generation/time first, so an in-flight `send_line`
+        wait is clamped to `abort_grace_s` instead of holding the stream worker to its
+        original (motion-budget-long) deadline when the board does not ack the reset.
+        """
+        if signal:
+            self._reset_generation += 1
+            self._reset_at = time.monotonic()
         self._write(b"\x18")
         if self.motion is not None:
             self.motion.reset()
@@ -681,8 +691,8 @@ class GrblStreamer:
 
     def abort(self) -> None:
         """Always-live abort: feed hold then soft reset."""
-        self._abort_generation += 1
-        self._abort_at = time.monotonic()
+        self._reset_generation += 1
+        self._reset_at = time.monotonic()
         try:
             self.feed_hold()
             time.sleep(0.05)

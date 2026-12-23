@@ -290,8 +290,13 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
         if m and float(m.group(1)) > profile.s_scale.max:
             return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         m = _FEED_RE.search(s)
-        if m and float(m.group(1)) > profile.feed_max_mm_per_min:
-            return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
+        if m:
+            feed = float(m.group(1))
+            if feed <= 0:
+                # LBK-31(d): GRBL rejects F0/negative F on a motion with error:N -> watchdog
+                return f"F{m.group(1)} must be > 0 on a motion line"
+            if feed > profile.feed_max_mm_per_min:
+                return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
         if re.search(r"[IJKR]", s):
             return f"unsupported motion parameter in {s!r}"
         return None
@@ -574,13 +579,15 @@ class Daemon:
         params = params or {}
         if not isinstance(params, dict):
             raise RpcError(ERR_PARAMS, "params must be an object")
-        if method == "ping":
-            return {"pong": True, "version": __version__}
         if self._closed and method not in ("abort", "shutdown"):
             # shutdown really closed the daemon: refuse everything except the always-live
-            # abort and an idempotent shutdown (the serve loop is exiting anyway)
+            # abort and an idempotent (admin-only) shutdown (the serve loop is exiting)
             self.audit(session.actor, method, {"level": session.level}, "denied:closed")
             raise RpcError(ERR_STATE, f"daemon has shut down; {method} refused")
+        if method == "ping":
+            # LBK-31(c): liveness ping is gated on the closed check like every other method;
+            # it is deliberately not audited (no state, answered on every connection).
+            return {"pong": True, "version": __version__}
         handler = getattr(self, f"rpc_{method}", None)
         if handler is None:
             raise RpcError(-32601, f"method not found: {method}")
@@ -1153,7 +1160,7 @@ class Daemon:
                         finally:
                             streamer.timeout = prev_timeout
                     try:
-                        streamer.soft_reset()
+                        streamer.soft_reset(signal=True)
                     except OSError:
                         pass
                 finally:
@@ -1298,12 +1305,31 @@ class Daemon:
                             end_state = "Aborted"
                             self._current_line = None
                             break
+                        if self._watchdog_reason:
+                            # LBK-31(a): the watchdog intervened from another thread and
+                            # soft-reset the board; the reset generation ended this wait
+                            # early. That is the intervention, not a second timeout.
+                            ev.write("< reset by watchdog: no ok for in-flight line after soft reset\n")
+                            end_state = "Watchdog"
+                            self._current_line = None
+                            break
                         msg = f"timeout: {e}"
                         errors.append(msg)
                         job.errors = errors
                         ev.write(f"< {msg}\n")
                         self._trigger_watchdog("ok_timeout")
                         end_state = "Watchdog"
+                        self._current_line = None
+                        break
+                    except OSError as e:
+                        # LBK-31(b): the port was closed underneath the worker (shutdown
+                        # after a stuck join, USB unplug) — settle the job instead of
+                        # raising out of the thread
+                        msg = f"serial error: {e}"
+                        errors.append(msg)
+                        job.errors = errors
+                        ev.write(f"< {msg}\n")
+                        end_state = "Error"
                         self._current_line = None
                         break
                     if self._aborted or self._watchdog_reason:
@@ -1467,10 +1493,13 @@ class Daemon:
         self.audit(session.actor, "abort", {}, "ok")
         return {"aborted": True, "was_streaming": was_streaming}
 
-    def wait_for_job(self, timeout: float = 5.0) -> None:
+    def wait_for_job(self, timeout: float = 5.0) -> bool:
+        """Join the stream worker; return True when it is no longer running."""
         t = self._stream_thread
-        if t is not None:
-            t.join(timeout=timeout)
+        if t is None:
+            return True
+        t.join(timeout=timeout)
+        return not t.is_alive()
 
     def shutdown(self, actor: str = "daemon", session_id: str | None = None) -> dict:
         if self._closed:
@@ -1481,7 +1510,18 @@ class Daemon:
                 self.rpc_abort(Session(actor="daemon"), {})
             except Exception:
                 pass
-        self.wait_for_job(timeout=5.0)
+        worker_done = self.wait_for_job(timeout=5.0)
+        if not worker_done:
+            # LBK-31(b): a stuck worker (e.g. mid-wait on a dead board) must not take the
+            # daemon down or raise out of its thread when detach() closes the port under
+            # it. The abort already stopped the beam; record the stuck join and close the
+            # port anyway — the worker's OSError path settles the job.
+            self.audit(
+                "daemon",
+                "shutdown_worker_stuck",
+                {"was_streaming": was_streaming, "thread": getattr(self._stream_thread, "name", None)},
+                "closed_port_anyway",
+            )
         self.detach()
         try:
             rotate_logs(self.roots)
@@ -1494,8 +1534,13 @@ class Daemon:
         if session_id is not None:
             # attribute the lifecycle action to the requesting session (LBK-30)
             args["session_id"] = session_id
+        if not worker_done:
+            args["worker_stuck"] = True
         self.audit(actor, "shutdown", args, "ok")
-        return {"ok": True, "was_streaming": was_streaming}
+        out: dict[str, Any] = {"ok": True, "was_streaming": was_streaming}
+        if not worker_done:
+            out["worker_stuck"] = True
+        return out
 
     def rpc_shutdown(self, session: Session, params: dict) -> dict:
         """Admin-only (LBK-30): shutdown is a lifecycle action, not an always-live safety

@@ -14,6 +14,7 @@ from laserbeakd.daemon import (
     Session,
     job_queued_motion_s,
     queued_motion_budget_s,
+    validate_stream_line,
 )
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.jobs import create_job
@@ -771,3 +772,139 @@ def test_admin_shutdown_still_works_after_http_refusal(tmp_path):
     assert d.closed is True
     rec = [r for r in _audit(h) if r["action"] == "shutdown"][-1]
     assert rec["actor"] == "admin" and rec["args"]["session_id"] == admin.id
+
+
+# --------------------------------------------------------------------------- #
+# LBK-31: grouped minors/nits
+# --------------------------------------------------------------------------- #
+def test_watchdog_reset_ends_an_inflight_long_wait_early(tmp_path):
+    # (a) the watchdog soft reset carries the same generation/grace as abort: a worker
+    # sitting in a motion-budget-long sync wait (31 s here) must settle within the grace
+    # (1.5 s) after the watchdog's lock-free reset, not at the original deadline.
+    h = Harness(
+        tmp_path,
+        fake_kwargs={"laser_sync": True},
+        stream_timeout=0.3,
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+    )
+    d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+    deadline = time.time() + 5
+    while time.time() < deadline and d._job is not None and d._job.lines_done < 7:
+        time.sleep(0.005)
+    assert d.state == "streaming"
+    t0 = time.monotonic()
+    d.client_disconnected(s)  # watchdog from another thread while M5's wait is in flight
+    done = d.wait_for_job(timeout=10)
+    elapsed = time.monotonic() - t0
+    assert done is True
+    assert elapsed < 6.0, f"worker waited {elapsed:.2f}s after the watchdog reset (was ~31 s)"
+    assert d.state == "error"
+    assert d._last_job["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: client_disconnected offending_line=M5" in ev
+    assert "< reset by watchdog: no ok for in-flight line after soft reset" in ev
+    assert "< timeout:" not in ev
+    assert b"\x18" in _written(h)
+    assert d._homed is False
+
+
+def test_shutdown_handles_a_stuck_worker_without_raising(tmp_path):
+    # (b) wait_for_job reports the worker's exit state; shutdown records a stuck join and
+    # closes the port anyway instead of raising or waiting forever.
+    import threading
+
+    h = Harness(tmp_path)
+    d = h.daemon
+    assert d.wait_for_job(timeout=0.1) is True  # no worker yet
+
+    sleeper = threading.Thread(target=lambda: time.sleep(5.0), daemon=True)
+    sleeper.start()
+    d._stream_thread = sleeper
+    assert d.wait_for_job(timeout=0.02) is False  # still alive
+    real_wait = d.wait_for_job
+    d.wait_for_job = lambda timeout=5.0: False  # simulate the full 5 s join timing out
+    try:
+        res = d.handle(h.admin, "shutdown", {})
+        assert res == {"ok": True, "was_streaming": False, "worker_stuck": True}
+    finally:
+        d.wait_for_job = real_wait
+        sleeper.join(timeout=0.01)
+    assert d.closed is True and d._streamer is None
+    recs = _audit(h)
+    assert any(r["action"] == "shutdown_worker_stuck" for r in recs)
+    done = [r for r in recs if r["action"] == "shutdown" and r["result"] == "ok"][-1]
+    assert done["args"]["worker_stuck"] is True
+
+
+def test_worker_settles_cleanly_when_the_port_closes_underneath_it(tmp_path):
+    # (b) a closed port must not raise an uncaught OSError out of the stream thread
+    import threading
+
+    class CloseRaisesFake(FakeGrblSerial):
+        def readline(self):
+            if self.closed:
+                raise OSError("port is closed")
+            return super().readline()
+
+    h = Harness(tmp_path, fake_cls=CloseRaisesFake, fake_kwargs={"reply_delay": 0.02})
+    errors: list[str] = []
+    orig_hook = threading.excepthook
+    threading.excepthook = lambda args: errors.append(repr(args.exc_value))
+    try:
+        gcode = "G21\nG90\nM5\n" + "".join("G1 X10 Y10 F300\n" for _ in range(15)) + "M5\n"
+        d, s, job = h.start_stream(gcode=gcode)
+        deadline = time.time() + 5
+        while time.time() < deadline and d._job is not None and d._job.lines_done < 3:
+            time.sleep(0.005)
+        assert d.state == "streaming"
+        d._streamer.close()  # close the port underneath the worker
+        assert d.wait_for_job(timeout=5) is True
+    finally:
+        threading.excepthook = orig_hook
+    assert errors == [], f"uncaught exception in stream thread: {errors}"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "Error"
+    assert any("serial error" in e for e in result["errors"])
+    assert d.state == "error"
+
+
+def test_ping_is_gated_on_closed_daemon(tmp_path):
+    # (c) a closed daemon refuses ping like everything else except abort/admin shutdown
+    h = Harness(tmp_path)
+    d = h.daemon
+    reader = h.session("read")
+    assert d.handle(reader, "ping", {})["pong"] is True
+    assert d.handle(h.admin, "shutdown", {}) == {"ok": True, "was_streaming": False}
+    with pytest.raises(RpcError) as exc:
+        d.handle(reader, "ping", {})
+    assert exc.value.code == -32004 and "shut down" in exc.value.message
+    assert d.handle(reader, "abort", {})["aborted"] is True  # abort stays live
+    recs = _audit(h)
+    assert any(r["action"] == "ping" and r["result"] == "denied:closed" for r in recs)
+    # ping is deliberately not audited while the daemon is open
+    h2 = Harness(tmp_path / "open")
+    r2 = h2.session("read")
+    h2.daemon.handle(r2, "abort", {})  # writes an audit record so the log exists
+    h2.daemon.handle(r2, "ping", {})
+    assert not any(r["action"] == "ping" for r in _audit(h2))
+
+
+def test_validate_stream_line_rejects_zero_and_negative_feed(tmp_path):
+    # (d) GRBL errors on F0 / negative F on a motion line -> fail closed at the gate
+    p = MachineProfile.from_dict(T1_PRO_DICT)
+    for bad in ("G1 X10 Y10 F0", "G1 F0", "G0 X10 Y10 F0", "G1 X10 Y10 F-5", "g1 x10 y10 f0"):
+        v = validate_stream_line(bad, p, True)
+        assert v is not None and "must be > 0" in v, f"{bad} should be rejected, got {v!r}"
+    # positive feeds still pass
+    assert validate_stream_line("G1 X10 Y10 F0.5", p, True) is None
+    assert validate_stream_line("G1 F300", p, True) is None
+    # and the send path stops the beam instead of streaming the bad line
+    h = Harness(tmp_path)
+    d, s, job = h.start_stream(gcode="G21\nG90\nM3 S400\nG1 X10 Y10 F0\nM5\n")
+    d.wait_for_job(timeout=5)
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "GuardViolation"
+    assert any("must be > 0" in e for e in result["errors"])
+    assert b"F0\n" not in _written(h)
+    assert b"\x18" in _written(h)
