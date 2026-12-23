@@ -11,6 +11,11 @@ from typing import Any
 
 import serial
 
+# LBK-26: absolute ceiling (seconds) on the motion-aware ok-wait budget. The budget is
+# derived from profile data (bed size / slowest feed); without a ceiling a large bed or a
+# tiny `min_feed_mm_per_min` would turn the dead-board watchdog into a multi-minute wait.
+MAX_QUEUED_MOTION_S = 30.0
+
 _LINE_ENDING = "\n"
 _BANNER_RE = re.compile(r"^Grbl\s+([0-9]+\.[0-9]+[a-z]?)")
 _INFO_RE = re.compile(r"^\[([A-Za-z_]+):(.*)\]\s*$")
@@ -369,8 +374,9 @@ class MotionModel:
 
     `backlog_s` is that remaining execution time, estimated from the G-code geometry
     (modal X/Y position) and the feed, and drained with the wall clock. It is capped at
-    `max_queued_s` (bed traversal at the profile's minimum feed) so a dead board always
-    times out within a bounded wait.
+    `max_queued_s` (bed traversal at the slowest relevant feed), and that cap is itself
+    clamped to `MAX_QUEUED_MOTION_S` (LBK-26) so a dead board always times out within an
+    absolute bounded wait regardless of profile data.
     """
 
     def __init__(
@@ -380,7 +386,8 @@ class MotionModel:
         max_queued_s: float = 60.0,
     ):
         self.rapid_feed_mm_per_min = float(rapid_feed_mm_per_min)
-        self.max_queued_s = float(max_queued_s)
+        # an absolute ceiling no profile/job config can push past (LBK-26)
+        self.max_queued_s = min(float(max_queued_s), MAX_QUEUED_MOTION_S)
         self.backlog_s = 0.0
         self._at = time.monotonic()
         self.pos: tuple[float, float] = (0.0, 0.0)

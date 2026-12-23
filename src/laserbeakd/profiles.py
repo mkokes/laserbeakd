@@ -10,6 +10,10 @@ from typing import Any
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _VIDPID_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
+# LBK-26: a sane floor for `min_feed_mm_per_min`. It is the basis of the queued-motion
+# budget (bed traversal / min_feed): an effectively-zero value would make the budget
+# meaningless and mark a parked head as a legitimate slow move.
+MIN_FEED_FLOOR_MM_PER_MIN = 10.0
 
 
 class ValidationError(ValueError):
@@ -229,8 +233,18 @@ class MachineProfile:
         if p.feed_max_mm_per_min <= 0:
             raise ValidationError("feed_max_mm_per_min: must be positive")
         min_feed = d.get("min_feed_mm_per_min", 60.0)
-        if isinstance(min_feed, bool) or not isinstance(min_feed, (int, float)) or min_feed <= 0:
-            raise ValidationError("min_feed_mm_per_min: must be a number > 0")
+        if isinstance(min_feed, bool) or not isinstance(min_feed, (int, float)):
+            raise ValidationError("min_feed_mm_per_min: must be a number")
+        if float(min_feed) < MIN_FEED_FLOOR_MM_PER_MIN:
+            raise ValidationError(
+                f"min_feed_mm_per_min: must be >= {MIN_FEED_FLOOR_MM_PER_MIN:g} mm/min "
+                f"(got {min_feed!r})"
+            )
+        if float(min_feed) > float(p.feed_max_mm_per_min):
+            raise ValidationError(
+                f"min_feed_mm_per_min: must be <= feed_max_mm_per_min={p.feed_max_mm_per_min:g} "
+                f"(got {min_feed!r})"
+            )
         p.min_feed_mm_per_min = float(min_feed)
         raw_settings = d.get("grbl_settings", {}) or {}
         if not isinstance(raw_settings, dict):

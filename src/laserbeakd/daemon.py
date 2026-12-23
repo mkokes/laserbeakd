@@ -26,6 +26,7 @@ from laserbeakd.paths import Roots
 from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import ProfileStore
 from laserbeakd.transport import (
+    MAX_QUEUED_MOTION_S,
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
@@ -317,6 +318,21 @@ def _default_factory(**kwargs) -> Any:
     return serial.Serial(**kwargs)
 
 
+def queued_motion_budget_s(profile: MachineProfile, min_job_feed: float | None = None) -> float:
+    """Cap (seconds) for the motion-aware ok-wait: a full bed traversal at the slowest
+    relevant feed, clamped to the absolute ceiling `MAX_QUEUED_MOTION_S` (LBK-26).
+
+    `min_job_feed` is the job's own slowest modal G1 feed: it can only *raise* the budget
+    above the profile's `min_feed_mm_per_min` (a job slower than the profile floor) and
+    never past the ceiling, so a dead board is still detected within a bounded wait.
+    """
+    bed = profile.work_area.x + profile.work_area.y
+    feed = profile.min_feed_mm_per_min
+    if min_job_feed is not None and min_job_feed > 0:
+        feed = min(feed, min_job_feed)
+    return min(MAX_QUEUED_MOTION_S, bed * 60.0 / feed)
+
+
 class Daemon:
     def __init__(
         self,
@@ -450,11 +466,8 @@ class Daemon:
             planner_sync=profile.laser_mode == 1,
             rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
             # cap the queued-motion estimate at a full bed traversal at the profile's
-            # minimum feed: that is the worst legitimate trailing M5 wait, and the ceiling
-            # for dead-board detection
-            max_queued_motion_s=(
-                (profile.work_area.x + profile.work_area.y) * 60.0 / profile.min_feed_mm_per_min
-            ),
+            # minimum feed (absolute ceiling applied inside: LBK-26)
+            max_queued_motion_s=queued_motion_budget_s(profile),
         )
         self._port = port
         self._homed = False
