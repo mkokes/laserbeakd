@@ -1,8 +1,12 @@
-# laserbeakd
+<p align="center">
+  <img src="assets/logo.svg" alt="laserbeakd logo — a laserbeak with a green laser spark" width="180">
+</p>
 
-Agent-native laser engraver controller: a local device daemon that owns the
+<h1 align="center">laserbeakd</h1>
+
+<p align="center">Agent-native laser engraver controller: a local device daemon that owns the
 GRBL serial port, machine/material profiles, job folders and safety interlocks,
-exposed to chat agents over MCP and to scripts over a local API.
+exposed to chat agents over MCP and to scripts over a local API.</p>
 
 ## Install
 
@@ -40,9 +44,19 @@ tmp/
 
 - **Windows (first-class):** WCH CH340 driver (`CH341SER`) is required; the
   board enumerates as `USB-SERIAL CH340 (COMx)`, VID `1A86` PID `7523`. Serial
-  ports are exclusive — close LaserGRBL/LightBurn. Opening the port toggles
-  DTR/RTS and resets the ESP32; allow ~2 s settle. Disable sleep / USB selective
-  suspend during long jobs.
+  ports are exclusive — close LaserGRBL/LightBurn. Opening the port does **not**
+  reset the T1 Pro's ESP32: with pyserial's defaults (DTR/RTS asserted) a live,
+  idle board emits nothing on open and no banner ever appears, so
+  `transport.reset_on_open` is `false` for `hanboost-t1-pro`. `probe` therefore
+  drains `settle_s` (for boards that do reset on open), nudges with a blank line
+  (the running board answers `ok` only) and, if still no banner, sends a Ctrl-X
+  soft reset (0x18) to elicit `Grbl 1.1h ['$' for help]` (≈1 s later, followed by
+  boot `[MSG:…]` lines); a controller that answers `$I`/`$$` without a banner is
+  accepted as healthy. The probe result reports `banner_source`
+  (`drain`/`nudge`/`soft_reset`/empty), `reset_used` and `timings` (`settle_s`,
+  `drain_s`, `banner_s`, `first_response_s`, `total_s`). A DTR/RTS toggle on this
+  board only produces garbage boot output — do not rely on it. Disable sleep /
+  USB selective suspend during long jobs.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears
@@ -50,6 +64,99 @@ tmp/
 
 Verified device: Hanboost T1 Pro, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`),
 115200 baud, LF-only line endings, 55×55 mm bed, `$30=1000`, `$32=1`, origin bottom-left.
+
+## Daemon & JSON-RPC surface
+
+`laserbeakd serve` runs the daemon and exposes newline-delimited **JSON-RPC 2.0 over
+loopback TCP** (`127.0.0.1`, ephemeral port by default; loopback only, never a public
+interface). Loopback TCP is the one local-IPC mechanism identical on Windows, Linux and
+macOS. The bound endpoint is published in `<data_root>/daemon.json`
+(`{"host": "127.0.0.1", "port": ..., "pid": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+
+Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_machine`,
+`get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
+`preview`, `home`, `frame`, `send`, `abort`, `shutdown`, plus the admin-only
+`grant_access`/`mint_grant` (refused on the agent socket; CLI admin port only).
+
+Sessions start at access level `read`; a human raises a session to `design` or `machine`
+via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
+`send` consumes a single-use grant bound to `job_id`; `set_profile` consumes a single-use
+grant bound to the exact `$n` delta. `abort` works at any level.
+A per-machine slot lock refuses concurrent sends.
+
+Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
+grants are single-use and expire; every streamed line is re-checked for the envelope,
+S/F caps and homed-before-move; a stopped-sender watchdog (client disconnect, `ok`
+timeout, or status showing beam-on with no motion) does feed-hold → M5 → soft reset and
+records the offending line; `frame` is a beam-off G0 trace; there is no standalone
+fire/laser-on tool. `abort` works at any access level and any state: feed hold → soft
+reset, logged once in the job's `evidence.log`, and a `ok` that arrives after the reset
+is never counted as a completed line (`lines_ok` never exceeds `lines_done`).
+`audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
+
+The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
+for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
+beam on) until the planner has drained, so the wait for such a line is the base
+`stream_timeout` plus the estimated execution time of the motion already sent (segment
+time from the G-code geometry and feed). That estimate is capped at a full bed traversal
+at the profile's `min_feed_mm_per_min`, which bounds both a legitimate trailing `M5` and
+dead-board detection. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for
+queued motion.
+
+## MCP facade, HTTP API, CLI
+
+MCP over stdio (official `mcp` Python SDK, thin client of the daemon — never opens the
+serial port). Register with Hermes and point it at the running daemon (`laserbeakd serve`):
+
+```bash
+# system/global python (package installed globally):
+hermes mcp add laserbeak -- python -m laserbeakd.mcp
+# from the project venv (see Install above):
+hermes mcp add laserbeak -- .venv/Scripts/python -m laserbeakd.mcp    # Windows
+hermes mcp add laserbeak -- .venv/bin/python -m laserbeakd.mcp        # Linux / macOS
+```
+
+Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_machines`,
+`use_machine`, `get_profile`, `preview`, `prepare_job`, `set_profile`, `attach`, `home`,
+`frame`, `send`, `abort` (sessions start at `read`).
+
+Elevation and consent grants are **human-only** and are not exposed as MCP tools. The
+daemon listens on a separate loopback **admin port** (published as `admin_port` in
+`daemon.json`) used only by the CLI admin commands; the agent-facing socket refuses
+`grant_access`/`mint_grant`. The agent's `get_status` returns its `session_id`:
+
+```bash
+laserbeakd grant design --session <session_id>    # or machine
+laserbeakd mint-grant send --job-id <job_id>
+laserbeakd mint-grant set-profile --machine-id hanboost-t1-pro --delta '{"30": 900}'
+```
+
+HTTP/JSON facade (loopback only, `127.0.0.1`, **disabled unless enabled**): set
+`"settings": {"http_enabled": true}` in `config/active.json` or run `laserbeakd serve --http`
+(port 8787 default). `POST /rpc` takes a JSON-RPC 2.0 body, `GET /health` is liveness.
+
+CLI (`laserbeakd` or `laserbeak`):
+
+```bash
+laserbeakd serve [--http]      # daemon (loopback JSON-RPC; endpoint in daemon.json)
+laserbeakd devices             # serial ports + profile matches (JSON)
+laserbeakd status              # query the running daemon (JSON)
+laserbeakd jobs list
+laserbeakd jobs purge --older-than 14
+laserbeakd profile show [--machine-id ID]
+laserbeakd seed
+```
+
+## Artwork pipeline
+
+`prepare_job` turns an SVG or raster image into fitted G-code + `preview.png` + `result.json`:
+SVG is parsed/flattened/fitted (Y-flipped for bottom-left origin), rasters are cropped to
+their dark-pixel bbox then dithered (Floyd-Steinberg) or thresholded (or vectorized with
+the optional `potrace` CLI, detected at startup — clear error if missing). Material presets
+carry `thickness_mm` + `match` keys and are auto-selected by material/thickness/machine.
+Power is clamped to `$30`, feed to `$110/$111`, coordinates to the bed minus margin.
+`preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
+open paths, sub-minimum dots, out-of-bounds bbox, long jobs).
 
 ## Tests
 
@@ -60,6 +167,13 @@ ruff check .
 
 Hardware tests are marked `hardware` and skipped unless `LASERBEAKD_PORT` names
 a live device.
+
+## Brand
+
+Logo: [`assets/logo.svg`](assets/logo.svg) — 512×512 document, dark `#1E1E1E`
+background, white line art (`stroke-width` 14, round caps/joins) with a `#BAFF39`
+laser beam and starburst. Remove the background `rect` in the file for a
+transparent version. The same colours are the project accents.
 
 ## License
 

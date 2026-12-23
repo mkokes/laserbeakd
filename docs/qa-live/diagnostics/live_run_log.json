@@ -1,0 +1,4262 @@
+{
+  "steps": {
+    "prep_initial_status": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": null,
+      "attached": false,
+      "homed": false,
+      "job_id": null,
+      "job_state": null,
+      "lines_done": 0,
+      "lines_total": 0,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "read",
+      "machine_status": null,
+      "wpos": null,
+      "mpos": null,
+      "fs": null,
+      "last_job": null
+    },
+    "prep_session_id": "46a4ab23cc26",
+    "prep_grants": [
+      {
+        "argv": [
+          "grant",
+          "design"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"design\",\n  \"session_id\": \"46a4ab23cc26\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "design",
+          "session_id": "46a4ab23cc26"
+        }
+      },
+      {
+        "argv": [
+          "grant",
+          "machine"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"machine\",\n  \"session_id\": \"46a4ab23cc26\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "machine",
+          "session_id": "46a4ab23cc26"
+        }
+      }
+    ],
+    "prep_status_after_grant": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": null,
+      "attached": false,
+      "homed": false,
+      "job_id": null,
+      "job_state": null,
+      "lines_done": 0,
+      "lines_total": 0,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "machine",
+      "machine_status": null,
+      "wpos": null,
+      "mpos": null,
+      "fs": null,
+      "last_job": null
+    },
+    "attach": {
+      "port": "COM8",
+      "baud": 115200,
+      "attached": true,
+      "elapsed_s": 1.61
+    },
+    "status_after_attach": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": false,
+      "job_id": null,
+      "job_state": null,
+      "lines_done": 0,
+      "lines_total": 0,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      },
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": null
+    },
+    "home": {
+      "homed": true,
+      "elapsed_s": 1.78
+    },
+    "status_after_home": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": null,
+      "job_state": null,
+      "lines_done": 0,
+      "lines_total": 0,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      },
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": null
+    },
+    "prepare_burn": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "source": "lbk9-square-10mm.svg",
+      "mode": "vector",
+      "machine_id": "hanboost-t1-pro",
+      "material_id": "qa-lowpower",
+      "chosen_preset_id": "qa-lowpower",
+      "power_s": 150.0,
+      "feed_mm_per_min": 300.0,
+      "passes": 1,
+      "scale": 1.0,
+      "size_mm": [
+        10.0,
+        10.0
+      ],
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "line_count": 13,
+      "est_time_s": 15.91,
+      "preflight": {
+        "issues_found": 0,
+        "issues": [],
+        "inside_bed": true,
+        "est_time_s": 15.91,
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "summary": "0 issues found"
+      },
+      "work_area": {
+        "x": 55,
+        "y": 55,
+        "margin_mm": 0.5,
+        "origin": "bottom-left"
+      },
+      "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298",
+      "preview": {
+        "width_px": 472,
+        "height_px": 472,
+        "px_per_mm": 8.0
+      },
+      "created_at": "2026-12-23T16:28:43",
+      "armed": {
+        "job_id": "20261223-162843-lbk9-square-10mm",
+        "state": "armed",
+        "lines_done": 0,
+        "lines_total": 13,
+        "percent": 0.0,
+        "errors": [],
+        "end_state": ""
+      },
+      "paths": {
+        "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm",
+        "gcode": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm\\job.gcode",
+        "preview": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm\\preview.png",
+        "result": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm\\result.json",
+        "input": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm\\input.svg"
+      }
+    },
+    "burn_job_id": "20261223-162843-lbk9-square-10mm",
+    "preview_burn": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm\\preview.png",
+      "preview_exists": true,
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "size_mm": [
+        10.0,
+        10.0
+      ],
+      "est_time_s": 15.91,
+      "inside_bed": true,
+      "issues_found": 0,
+      "issues": [],
+      "summary": "0 issues found",
+      "verdict": "inside bed"
+    },
+    "frame_burn": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "lines": [
+        "G21",
+        "G90",
+        "M5",
+        "G0 X22.500 Y22.500",
+        "G0 X32.500 Y22.500",
+        "G0 X32.500 Y32.500",
+        "G0 X22.500 Y32.500",
+        "G0 X22.500 Y22.500",
+        "G0 X0.000 Y0.000"
+      ],
+      "laser_on": false,
+      "elapsed_s": 0.05
+    },
+    "status_after_frame_burn": {
+      "state": "armed",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "job_state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          0.056,
+          0.056,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "wpos": null,
+      "mpos": [
+        0.056,
+        0.056,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "last_job": null
+    },
+    "prepare_abort": {
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "source": "lbk9-abort-square-240seg.svg",
+      "mode": "vector",
+      "machine_id": "hanboost-t1-pro",
+      "material_id": "qa-lowpower",
+      "chosen_preset_id": "qa-lowpower",
+      "power_s": 150.0,
+      "feed_mm_per_min": 300.0,
+      "passes": 1,
+      "scale": 1.0,
+      "size_mm": [
+        10.0,
+        10.0
+      ],
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "line_count": 249,
+      "est_time_s": 15.91,
+      "preflight": {
+        "issues_found": 0,
+        "issues": [],
+        "inside_bed": true,
+        "est_time_s": 15.91,
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "summary": "0 issues found"
+      },
+      "work_area": {
+        "x": 55,
+        "y": 55,
+        "margin_mm": 0.5,
+        "origin": "bottom-left"
+      },
+      "gcode_sha256": "d563ba5eb3ec409cfb6834daa2a8c0bca8f43e6e72f96430166ac9623c7ed8ac",
+      "preview": {
+        "width_px": 472,
+        "height_px": 472,
+        "px_per_mm": 8.0
+      },
+      "created_at": "2026-12-23T16:28:43",
+      "armed": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "state": "armed",
+        "lines_done": 0,
+        "lines_total": 249,
+        "percent": 0.0,
+        "errors": [],
+        "end_state": ""
+      },
+      "paths": {
+        "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg",
+        "gcode": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg\\job.gcode",
+        "preview": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg\\preview.png",
+        "result": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg\\result.json",
+        "input": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg\\input.svg"
+      }
+    },
+    "abort_job_id": "20261223-162843-lbk9-abort-240seg",
+    "preview_abort": {
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg\\preview.png",
+      "preview_exists": true,
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "size_mm": [
+        10.0,
+        10.0
+      ],
+      "est_time_s": 15.91,
+      "inside_bed": true,
+      "issues_found": 0,
+      "issues": [],
+      "summary": "0 issues found",
+      "verdict": "inside bed"
+    },
+    "frame_abort": {
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "lines": [
+        "G21",
+        "G90",
+        "M5",
+        "G0 X22.500 Y22.500",
+        "G0 X32.500 Y22.500",
+        "G0 X32.500 Y32.500",
+        "G0 X22.500 Y32.500",
+        "G0 X22.500 Y22.500",
+        "G0 X0.000 Y0.000"
+      ],
+      "laser_on": false
+    },
+    "arm_burn_prep": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "errors": [],
+      "end_state": ""
+    },
+    "status_after_prep": {
+      "state": "armed",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "job_state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "session_id": "46a4ab23cc26",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          0.638,
+          0.638,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "wpos": null,
+      "mpos": [
+        0.638,
+        0.638,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "last_job": null
+    },
+    "wait_frame_settle": {
+      "snapshots": [
+        {
+          "t": 0.01,
+          "machine": "Idle",
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": true,
+          "daemon_state": "armed"
+        }
+      ],
+      "final": {
+        "state": "armed",
+        "homed": true,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "machine_status": {
+          "state": "Idle",
+          "wpos": null,
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {}
+        }
+      },
+      "waited_s": 0.01
+    },
+    "burn_initial_status": {
+      "state": "armed",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "job_state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "session_id": "b9c13fbf841b",
+      "session_level": "read",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": null
+    },
+    "burn_session_id": "b9c13fbf841b",
+    "burn_grants": [
+      {
+        "argv": [
+          "grant",
+          "design"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"design\",\n  \"session_id\": \"b9c13fbf841b\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "design",
+          "session_id": "b9c13fbf841b"
+        }
+      },
+      {
+        "argv": [
+          "grant",
+          "machine"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"machine\",\n  \"session_id\": \"b9c13fbf841b\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "machine",
+          "session_id": "b9c13fbf841b"
+        }
+      }
+    ],
+    "burn_arm": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "errors": [],
+      "end_state": ""
+    },
+    "burn_mint_grant": {
+      "rc": 0,
+      "scope": {
+        "job_id": "20261223-162843-lbk9-square-10mm",
+        "machine_id": "hanboost-t1-pro"
+      },
+      "ttl_s": 300.0,
+      "token_preview": "20c615bb0c...",
+      "token_len": 32
+    },
+    "burn_send": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "started": true,
+      "lines_total": 13
+    },
+    "burn_progress": {
+      "send_call_s": 0.002,
+      "snapshots": [
+        {
+          "t": 0.002,
+          "state": "streaming",
+          "lines_done": 0,
+          "lines_total": 13,
+          "percent": 0.0,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.023,
+          "state": "streaming",
+          "lines_done": 3,
+          "lines_total": 13,
+          "percent": 23.1,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.043,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.064,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.084,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.105,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.125,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "t": 0.146,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 13,
+          "percent": 46.2,
+          "end_state": "",
+          "errors": []
+        },
+        {
+          "...": "357 snapshots omitted"
+        },
+        {
+          "t": 7.506,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.526,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.547,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.567,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.588,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.609,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.629,
+          "state": "streaming",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        },
+        {
+          "t": 7.65,
+          "state": "error",
+          "lines_done": 11,
+          "lines_total": 13,
+          "percent": 84.6,
+          "end_state": "Watchdog",
+          "errors": [
+            "timeout: no ok for 'M5' within 5.0s"
+          ]
+        }
+      ],
+      "snapshot_count": 373,
+      "streaming_snapshots": 372,
+      "first": {
+        "t": 0.002,
+        "state": "streaming",
+        "lines_done": 0,
+        "lines_total": 13,
+        "percent": 0.0,
+        "end_state": "",
+        "errors": []
+      },
+      "last": {
+        "t": 7.65,
+        "state": "error",
+        "lines_done": 11,
+        "lines_total": 13,
+        "percent": 84.6,
+        "end_state": "Watchdog",
+        "errors": [
+          "timeout: no ok for 'M5' within 5.0s"
+        ]
+      },
+      "total_poll_s": 7.65
+    },
+    "burn_get_job_final": {
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "state": "error",
+      "lines_done": 11,
+      "lines_total": 13,
+      "percent": 84.6,
+      "errors": [
+        "timeout: no ok for 'M5' within 5.0s"
+      ],
+      "end_state": "Watchdog"
+    },
+    "burn_artifacts": {
+      "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-square-10mm",
+      "files": [
+        "evidence.log",
+        "input.svg",
+        "job.gcode",
+        "preview.png",
+        "result.json"
+      ],
+      "result_json": {
+        "job_id": "20261223-162843-lbk9-square-10mm",
+        "source": "lbk9-square-10mm.svg",
+        "mode": "vector",
+        "machine_id": "hanboost-t1-pro",
+        "material_id": "qa-lowpower",
+        "chosen_preset_id": "qa-lowpower",
+        "power_s": 150.0,
+        "feed_mm_per_min": 300.0,
+        "passes": 1,
+        "scale": 1.0,
+        "size_mm": [
+          10.0,
+          10.0
+        ],
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "line_count": 13,
+        "est_time_s": 15.91,
+        "preflight": {
+          "issues_found": 0,
+          "issues": [],
+          "inside_bed": true,
+          "est_time_s": 15.91,
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "summary": "0 issues found"
+        },
+        "work_area": {
+          "x": 55,
+          "y": 55,
+          "margin_mm": 0.5,
+          "origin": "bottom-left"
+        },
+        "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298",
+        "preview": {
+          "width_px": 472,
+          "height_px": 472,
+          "px_per_mm": 8.0
+        },
+        "created_at": "2026-12-23T16:28:43",
+        "lines_total": 13,
+        "lines_ok": 11,
+        "errors": [
+          "timeout: no ok for 'M5' within 5.0s"
+        ],
+        "duration_s": 7.629,
+        "end_state": "Watchdog",
+        "state": "error"
+      },
+      "evidence_log": "# job 20261223-162843-lbk9-square-10mm machine hanboost-t1-pro lines 13\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X32.500 Y32.500\nok\n> G1 X32.500 Y22.500\nok\n> G1 X22.500 Y22.500\nok\n> G1 X22.500 Y32.500\nok\n> M5\n< timeout: no ok for 'M5' within 5.0s\n# watchdog: ok_timeout offending_line=M5\n# watchdog: feed hold -> M5 -> soft reset\n# done lines_ok=11 lines_total=13 errors=1 duration_s=7.63 end_state=Watchdog\n",
+      "gcode_text": "; laserbeakd from lbk9-square-10mm.svg\n; machine hanboost-t1-pro | bed 55 x 55 mm | margin 0.5 mm\n; artwork 10.00 x 10.00 mm | scale 1.0000 | mode vector\n; preset qa-lowpower | power S150 of $1000 | feed F300 mm/min | passes 1\nG21\nG90\nM5\nG0 X0.000 Y0.000\nM3 S150\nG0 X22.500 Y32.500\nG1 F300\nG1 X32.500 Y32.500\nG1 X32.500 Y22.500\nG1 X22.500 Y22.500\nG1 X22.500 Y32.500\nM5\nG0 X0.000 Y0.000\n",
+      "gcode_bytes": 386
+    },
+    "burn_post_wait": {
+      "snapshots": [
+        {
+          "t": 0.01,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 0.52,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 1.03,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 1.54,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 2.05,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 2.55,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 3.06,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 3.57,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 4.07,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 4.58,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 5.09,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 5.6,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 6.11,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 6.61,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 7.12,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 7.63,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 8.14,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 8.65,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 9.15,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 9.66,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 10.17,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 10.68,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 11.19,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 11.7,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 12.21,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 12.72,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 13.23,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 13.73,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 14.24,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 14.75,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 15.26,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 15.77,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 16.28,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 16.78,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 17.29,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 17.8,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 18.31,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 18.81,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 19.32,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 19.83,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 20.34,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 20.85,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 21.36,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 21.86,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 22.37,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 22.88,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 23.38,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 23.89,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 24.4,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 24.91,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 25.42,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 25.93,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 26.43,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 26.94,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 27.45,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 27.96,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 28.47,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 28.98,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 29.48,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 29.99,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 30.5,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 31.01,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 31.52,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 32.03,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 32.53,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 33.04,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 33.55,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 34.06,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 34.56,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 35.07,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 35.58,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 36.09,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 36.6,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 37.11,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 37.61,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 38.12,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 38.63,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 39.14,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 39.64,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 40.15,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 40.66,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 41.17,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 41.68,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 42.18,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 42.69,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 43.2,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 43.71,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 44.22,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 44.72,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 45.23,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 45.74,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 46.25,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 46.76,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 47.27,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 47.77,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 48.28,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 48.79,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 49.29,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 49.8,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 50.31,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 50.82,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 51.33,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 51.84,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 52.34,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 52.85,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 53.36,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 53.87,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 54.37,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 54.88,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 55.39,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 55.9,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 56.41,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 56.92,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 57.42,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 57.93,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 58.44,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 58.95,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 59.46,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 59.97,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 60.47,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 60.98,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 61.49,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 62.0,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 62.51,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 63.02,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 63.52,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 64.03,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 64.54,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 65.05,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 65.55,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 66.07,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 66.57,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 67.08,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 67.59,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 68.1,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 68.61,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 69.11,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 69.62,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 70.13,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 70.64,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 71.15,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 71.66,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 72.17,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 72.67,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 73.18,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 73.69,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 74.2,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 74.71,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 75.21,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 75.72,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 76.23,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 76.74,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 77.25,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 77.75,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 78.26,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 78.77,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 79.28,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 79.79,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 80.29,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 80.8,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 81.31,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 81.82,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 82.33,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 82.84,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 83.35,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 83.86,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 84.36,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 84.87,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 85.38,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 85.89,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 86.4,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 86.91,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 87.41,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 87.92,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 88.43,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 88.94,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 89.45,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        },
+        {
+          "t": 89.96,
+          "machine": "Idle",
+          "wpos": null,
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "homed": false,
+          "daemon_state": "error"
+        }
+      ],
+      "final": null,
+      "waited_s": 90.46
+    },
+    "reattach_after_watchdog": {
+      "before": {
+        "state": "error",
+        "attached": false,
+        "homed": false,
+        "session_id": "0dd67934ce5c",
+        "machine_status": null
+      },
+      "grant_design": {
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"design\",\n  \"session_id\": \"0dd67934ce5c\"\n}",
+        "stderr": ""
+      },
+      "grant_machine": {
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"machine\",\n  \"session_id\": \"0dd67934ce5c\"\n}",
+        "stderr": ""
+      },
+      "attach": {
+        "port": "COM8",
+        "baud": 115200,
+        "attached": true,
+        "elapsed_s": 1.61
+      },
+      "home": {
+        "homed": true,
+        "elapsed_s": 1.78
+      },
+      "after": {
+        "state": "error",
+        "attached": true,
+        "homed": true,
+        "machine_status": {
+          "state": "Idle",
+          "wpos": null,
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {
+            "WCO": "0.000,0.000,0.000"
+          }
+        },
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    "abort_initial_status": {
+      "state": "error",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": "20261223-162843-lbk9-square-10mm",
+      "job_state": "error",
+      "lines_done": 11,
+      "lines_total": 13,
+      "percent": 84.6,
+      "session_id": "70ef77fa2ab2",
+      "session_level": "read",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      },
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": {
+        "job_id": "20261223-162843-lbk9-square-10mm",
+        "state": "error",
+        "end_state": "Watchdog",
+        "lines_ok": 11,
+        "lines_total": 13,
+        "errors": [
+          "timeout: no ok for 'M5' within 5.0s"
+        ],
+        "duration_s": 7.629
+      }
+    },
+    "abort_session_id": "70ef77fa2ab2",
+    "abort_grants": [
+      {
+        "argv": [
+          "grant",
+          "design"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"design\",\n  \"session_id\": \"70ef77fa2ab2\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "design",
+          "session_id": "70ef77fa2ab2"
+        }
+      },
+      {
+        "argv": [
+          "grant",
+          "machine"
+        ],
+        "arg_rest_present": true,
+        "rc": 0,
+        "stdout": "{\n  \"level\": \"machine\",\n  \"session_id\": \"70ef77fa2ab2\"\n}",
+        "stderr": "",
+        "json": {
+          "level": "machine",
+          "session_id": "70ef77fa2ab2"
+        }
+      }
+    ],
+    "abort_arm": {
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "state": "armed",
+      "lines_done": 0,
+      "lines_total": 249,
+      "percent": 0.0,
+      "errors": [],
+      "end_state": ""
+    },
+    "abort_mint_grant": {
+      "scope": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "machine_id": "hanboost-t1-pro"
+      },
+      "ttl_s": 300.0,
+      "token_len": 32,
+      "rc": 0
+    },
+    "abort_send": {
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "started": true,
+      "lines_total": 249
+    },
+    "abort_call_t": 2.334,
+    "abort_progress": {
+      "snapshots": [
+        {
+          "t": 0.002,
+          "state": "streaming",
+          "lines_done": 0,
+          "lines_total": 249,
+          "percent": 0.0,
+          "end_state": ""
+        },
+        {
+          "t": 0.023,
+          "state": "streaming",
+          "lines_done": 3,
+          "lines_total": 249,
+          "percent": 1.2,
+          "end_state": ""
+        },
+        {
+          "t": 0.043,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.064,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.085,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.105,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.126,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.146,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.167,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.187,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.208,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.228,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.249,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.27,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.29,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.311,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.331,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.352,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.372,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.393,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.414,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.434,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.455,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.475,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.496,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.516,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.537,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.558,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.578,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.599,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.619,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.64,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.66,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.68,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.701,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.722,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.742,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.763,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.784,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.804,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.825,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.845,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.866,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.886,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.907,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.927,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.947,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.968,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 0.989,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.009,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.03,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.05,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.071,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.092,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.112,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.132,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.153,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.173,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.194,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.215,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.235,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.255,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.276,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.297,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.317,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.338,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.358,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.379,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.399,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.42,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.44,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.46,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.481,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.502,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.522,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.543,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.564,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.584,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.605,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.625,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.646,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.666,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.687,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.707,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.728,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.748,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.769,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.789,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.81,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.83,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.851,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.871,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.892,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.913,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.933,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.954,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.974,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 1.995,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.015,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.036,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.056,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.077,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.098,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.118,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.139,
+          "state": "streaming",
+          "lines_done": 6,
+          "lines_total": 249,
+          "percent": 2.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.159,
+          "state": "streaming",
+          "lines_done": 7,
+          "lines_total": 249,
+          "percent": 2.8,
+          "end_state": ""
+        },
+        {
+          "t": 2.18,
+          "state": "streaming",
+          "lines_done": 9,
+          "lines_total": 249,
+          "percent": 3.6,
+          "end_state": ""
+        },
+        {
+          "t": 2.201,
+          "state": "streaming",
+          "lines_done": 12,
+          "lines_total": 249,
+          "percent": 4.8,
+          "end_state": ""
+        },
+        {
+          "t": 2.221,
+          "state": "streaming",
+          "lines_done": 16,
+          "lines_total": 249,
+          "percent": 6.4,
+          "end_state": ""
+        },
+        {
+          "t": 2.242,
+          "state": "streaming",
+          "lines_done": 19,
+          "lines_total": 249,
+          "percent": 7.6,
+          "end_state": ""
+        },
+        {
+          "t": 2.262,
+          "state": "streaming",
+          "lines_done": 23,
+          "lines_total": 249,
+          "percent": 9.2,
+          "end_state": ""
+        },
+        {
+          "t": 2.283,
+          "state": "streaming",
+          "lines_done": 26,
+          "lines_total": 249,
+          "percent": 10.4,
+          "end_state": ""
+        }
+      ],
+      "snapshot_count": 112,
+      "streaming_snapshots": 112,
+      "lines_done_at_abort": 26,
+      "first": {
+        "t": 0.002,
+        "state": "streaming",
+        "lines_done": 0,
+        "lines_total": 249,
+        "percent": 0.0,
+        "end_state": ""
+      },
+      "last_before_abort": {
+        "t": 2.283,
+        "state": "streaming",
+        "lines_done": 26,
+        "lines_total": 249,
+        "percent": 10.4,
+        "end_state": ""
+      }
+    },
+    "abort_response": {
+      "aborted": true,
+      "was_streaming": true
+    },
+    "abort_status_right_after": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": false,
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "job_state": "aborted",
+      "lines_done": 27,
+      "lines_total": 249,
+      "percent": 10.8,
+      "session_id": "70ef77fa2ab2",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Alarm",
+        "wpos": null,
+        "mpos": [
+          22.83,
+          32.496,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "feed": 0.0,
+        "spindle": 150.0,
+        "fields": {}
+      },
+      "wpos": null,
+      "mpos": [
+        22.83,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "last_job": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "state": "aborted",
+        "end_state": "Aborted",
+        "lines_ok": 27,
+        "lines_total": 249,
+        "errors": [],
+        "duration_s": 2.284
+      }
+    },
+    "abort_settle": {
+      "snapshots": [
+        {
+          "t": 0.0,
+          "state": "aborted",
+          "lines_done": 27,
+          "end_state": "Aborted",
+          "errors": []
+        }
+      ],
+      "final": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "state": "aborted",
+        "lines_done": 27,
+        "lines_total": 249,
+        "percent": 10.8,
+        "errors": [],
+        "end_state": "Aborted"
+      },
+      "settle_s": 0.0
+    },
+    "abort_artifacts": {
+      "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-162843-lbk9-abort-240seg",
+      "files": [
+        "evidence.log",
+        "input.svg",
+        "job.gcode",
+        "preview.png",
+        "result.json"
+      ],
+      "result_json": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "source": "lbk9-abort-square-240seg.svg",
+        "mode": "vector",
+        "machine_id": "hanboost-t1-pro",
+        "material_id": "qa-lowpower",
+        "chosen_preset_id": "qa-lowpower",
+        "power_s": 150.0,
+        "feed_mm_per_min": 300.0,
+        "passes": 1,
+        "scale": 1.0,
+        "size_mm": [
+          10.0,
+          10.0
+        ],
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "line_count": 249,
+        "est_time_s": 15.91,
+        "preflight": {
+          "issues_found": 0,
+          "issues": [],
+          "inside_bed": true,
+          "est_time_s": 15.91,
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "summary": "0 issues found"
+        },
+        "work_area": {
+          "x": 55,
+          "y": 55,
+          "margin_mm": 0.5,
+          "origin": "bottom-left"
+        },
+        "gcode_sha256": "d563ba5eb3ec409cfb6834daa2a8c0bca8f43e6e72f96430166ac9623c7ed8ac",
+        "preview": {
+          "width_px": 472,
+          "height_px": 472,
+          "px_per_mm": 8.0
+        },
+        "created_at": "2026-12-23T16:28:43",
+        "lines_total": 249,
+        "lines_ok": 27,
+        "errors": [],
+        "duration_s": 2.284,
+        "end_state": "Aborted",
+        "state": "aborted"
+      },
+      "evidence_log": "# job 20261223-162843-lbk9-abort-240seg machine hanboost-t1-pro lines 249\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X22.667 Y32.500\nok\n> G1 X22.833 Y32.500\nok\n> G1 X23.000 Y32.500\nok\n> G1 X23.167 Y32.500\nok\n> G1 X23.333 Y32.500\nok\n> G1 X23.500 Y32.500\nok\n> G1 X23.667 Y32.500\nok\n> G1 X23.833 Y32.500\nok\n> G1 X24.000 Y32.500\nok\n> G1 X24.167 Y32.500\nok\n> G1 X24.333 Y32.500\nok\n> G1 X24.500 Y32.500\nok\n> G1 X24.667 Y32.500\nok\n> G1 X24.833 Y32.500\nok\n> G1 X25.000 Y32.500\nok\n> G1 X25.167 Y32.500\nok\n> G1 X25.333 Y32.500\nok\n> G1 X25.500 Y32.500\nok\n> G1 X25.667 Y32.500\nok\n> G1 X25.833 Y32.500\nok\n# abort requested; stream stopped\n# abort requested; stream stopped\n# done lines_ok=27 lines_total=249 errors=0 duration_s=2.28 end_state=Aborted\n",
+      "gcode_text": "; laserbeakd from lbk9-abort-square-240seg.svg\n; machine hanboost-t1-pro | bed 55 x 55 mm | margin 0.5 mm\n; artwork 10.00 x 10.00 mm | scale 1.0000 | mode vector\n; preset qa-lowpower | power S150 of $1000 | feed F300 mm/min | passes 1\nG21\nG90\nM5\nG0 X0.000 Y0.000\nM3 S150\nG0 X22.500 Y32.500\nG1 F300\nG1 X22.667 Y32.500\nG1 X22.833 Y32.500\nG1 X23.000 Y32.500\nG1 X23.167 Y32.500\nG1 X23.333 Y32.500\nG1 X23.500 Y32.500\nG1 X23.667 Y32.500\nG1 X23.833 Y32.500\nG1 X24.000 Y32.500\nG1 X24.167 Y32.500\nG1 X24.333 Y32.500\nG1 X24.500 Y32.500\nG1 X24.667 Y32.500\nG1 X24.833 Y32.500\nG1 X25.000 Y32.500\nG1 X25.167 Y32.500\nG1 X25.333 Y32.500\nG1 X25.500 Y32.500\nG1 X25.667 Y32.500\nG1 X25.833 Y32.500\nG1 X26.000 Y32.500\nG1 X26.167 Y32.500\nG1 X26.333 Y32.500\nG1 X26.500 Y32.500\nG1 X26.667 Y32.500\nG1 X26.833 Y32.500\nG1 X27.000 Y32.500\nG1 X27.167 Y32.500\nG1 X27.333 Y32.500\nG1 X27.500 Y32.500\nG1 X27.667 Y32.500\nG1 X27.833 Y32.500\nG1 X28.000 Y32.500\nG1 X28.167 Y32.500\nG1 X28.333 Y32.500\nG1 X28.500 Y32.500\nG1 X28.667 Y32.500\nG1 X28.833 Y32.500\nG1 X29.000 Y32.500\nG1 X29.167 Y32.500\nG1 X29.333 Y32.500\nG1 X29.500 Y32.500\nG1 X29.667 Y32.500\nG1 X29.833 Y32.500\nG1 X30.000 Y32.500\nG1 X30.167 Y32.500\nG1 X30.333 Y32.500\nG1 X30.500 Y32.500\nG1 X30.667 Y32.500\nG1 X30.833 Y32.500\nG1 X31.000 Y32.500\nG1 X31.167 Y32.500\nG1 X31.333 Y32.500\nG1 X31.500 Y32.500\nG1 X31.667 Y32.500\nG1 X31.833 Y32.500\nG1 X32.000 Y32.500\nG1 X32.167 Y32.500\nG1 X32.333 Y32.500\nG1 X32.500 Y32.500\nG1 X32.500 Y32.333\nG1 X32.500 Y32.167\nG1 X32.500 Y32.000\nG1 X32.500 Y31.833\nG1 X32.500 Y31.667\nG1 X32.500 Y31.500\nG1 X32.500 Y31.333\nG1 X32.500 Y31.167\nG1 X32.500 Y31.000\nG1 X32.500 Y30.833\nG1 X32.500 Y30.667\nG1 X32.500 Y30.500\nG1 X32.500 Y30.333\nG1 X32.500 Y30.167\nG1 X32.500 Y30.000\nG1 X32.500 Y29.833\nG1 X32.500 Y29.667\nG1 X32.500 Y29.500\nG1 X32.500 Y29.333\nG1 X32.500 Y29.167\nG1 X32.500 Y29.000\nG1 X32.500 Y28.833\nG1 X32.500 Y28.667\nG1 X32.500 Y28.500\nG1 X32.500 Y28.333\nG1 X32.500 Y28.167\nG1 X32.500 Y28.000\nG1 X32.500 Y27.833\nG1 X32.500 Y27.667\nG1 X32.500 Y27.500\nG1 X32.500 Y27.333\nG1 X32.500 Y27.167\nG1 X32.500 Y27.000\nG1 X32.500 Y26.833\nG1 X32.500 Y26.667\nG1 X32.500 Y26.500\nG1 X32.500 Y26.333\nG1 X32.500 Y26.167\nG1 X32.500 Y26.000\nG1 X32.500 Y25.833\nG1 X32.500 Y25.667\nG1 X32.500 Y25.500\nG1 X32.500 Y25.333\nG1 X32.500 Y25.167\nG1 X32.500 Y25.000\nG1 X32.500 Y24.833\nG1 X32.500 Y24.667\nG1 X32.500 Y24.500\nG1 X32.500 Y24.333\nG1 X32.500 Y24.167\nG1 X32.500 Y24.000\nG1 X32.500 Y23.833\nG1 X32.500 Y23.667\nG1 X32.500 Y23.500\nG1 X32.500 Y23.333\nG1 X32.500 Y23.167\nG1 X32.500 Y23.000\nG1 X32.500 Y22.833\nG1 X32.500 Y22.667\nG1 X32.500 Y22.500\nG1 X32.333 Y22.500\nG1 X32.167 Y22.500\nG1 X32.000 Y22.500\nG1 X31.833 Y22.500\nG1 X31.667 Y22.500\nG1 X31.500 Y22.500\nG1 X31.333 Y22.500\nG1 X31.167 Y22.500\nG1 X31.000 Y22.500\nG1 X30.833 Y22.500\nG1 X30.667 Y22.500\nG1 X30.500 Y22.500\nG1 X30.333 Y22.500\nG1 X30.167 Y22.500\nG1 X30.000 Y22.500\nG1 X29.833 Y22.500\nG1 X29.667 Y22.500\nG1 X29.500 Y22.500\nG1 X29.333 Y22.500\nG1 X29.167 Y22.500\nG1 X29.000 Y22.500\nG1 X28.833 Y22.500\nG1 X28.667 Y22.500\nG1 X28.500 Y22.500\nG1 X28.333 Y22.500\nG1 X28.167 Y22.500\nG1 X28.000 Y22.500\nG1 X27.833 Y22.500\nG1 X27.667 Y22.500\nG1 X27.500 Y22.500\nG1 X27.333 Y22.500\nG1 X27.167 Y22.500\nG1 X27.000 Y22.500\nG1 X26.833 Y22.500\nG1 X26.667 Y22.500\nG1 X26.500 Y22.500\nG1 X26.333 Y22.500\nG1 X26.167 Y22.500\nG1 X26.000 Y22.500\nG1 X25.833 Y22.500\nG1 X25.667 Y22.500\nG1 X25.500 Y22.500\nG1 X25.333 Y22.500\nG1 X25.167 Y22.500\nG1 X25.000 Y22.500\nG1 X24.833 Y22.500\nG1 X24.667 Y22.500\nG1 X24.500 Y22.500\nG1 X24.333 Y22.500\nG1 X24.167 Y22.500\nG1 X24.000 Y22.500\nG1 X23.833 Y22.500\nG1 X23.667 Y22.500\nG1 X23.500 Y22.500\nG1 X23.333 Y22.500\nG1 X23.167 Y22.500\nG1 X23.000 Y22.500\nG1 X22.833 Y22.500\nG1 X22.667 Y22.500\nG1 X22.500 Y22.500\nG1 X22.500 Y22.667\nG1 X22.500 Y22.833\nG1 X22.500 Y23.000\nG1 X22.500 Y23.167\nG1 X22.500 Y23.333\nG1 X22.500 Y23.500\nG1 X22.500 Y23.667\nG1 X22.500 Y23.833\nG1 X22.500 Y24.000\nG1 X22.500 Y24.167\nG1 X22.500 Y24.333\nG1 X22.500 Y24.500\nG1 X22.500 Y24.667\nG1 X22.500 Y24.833\nG1 X22.500 Y25.000\nG1 X22.500 Y25.167\nG1 X22.500 Y25.333\nG1 X22.500 Y25.500\nG1 X22.500 Y25.667\nG1 X22.500 Y25.833\nG1 X22.500 Y26.000\nG1 X22.500 Y26.167\nG1 X22.500 Y26.333\nG1 X22.500 Y26.500\nG1 X22.500 Y26.667\nG1 X22.500 Y26.833\nG1 X22.500 Y27.000\nG1 X22.500 Y27.167\nG1 X22.500 Y27.333\nG1 X22.500 Y27.500\nG1 X22.500 Y27.667\nG1 X22.500 Y27.833\nG1 X22.500 Y28.000\nG1 X22.500 Y28.167\nG1 X22.500 Y28.333\nG1 X22.500 Y28.500\nG1 X22.500 Y28.667\nG1 X22.500 Y28.833\nG1 X22.500 Y29.000\nG1 X22.500 Y29.167\nG1 X22.500 Y29.333\nG1 X22.500 Y29.500\nG1 X22.500 Y29.667\nG1 X22.500 Y29.833\nG1 X22.500 Y30.000\nG1 X22.500 Y30.167\nG1 X22.500 Y30.333\nG1 X22.500 Y30.500\nG1 X22.500 Y30.667\nG1 X22.500 Y30.833\nG1 X22.500 Y31.000\nG1 X22.500 Y31.167\nG1 X22.500 Y31.333\nG1 X22.500 Y31.500\nG1 X22.500 Y31.667\nG1 X22.500 Y31.833\nG1 X22.500 Y32.000\nG1 X22.500 Y32.167\nG1 X22.500 Y32.333\nG1 X22.500 Y32.500\nM5\nG0 X0.000 Y0.000\n",
+      "gcode_bytes": 4878
+    },
+    "abort_status_post": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": false,
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "job_state": "aborted",
+      "lines_done": 27,
+      "lines_total": 249,
+      "percent": 10.8,
+      "session_id": "70ef77fa2ab2",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          22.83,
+          32.496,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      },
+      "wpos": null,
+      "mpos": [
+        22.83,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "state": "aborted",
+        "end_state": "Aborted",
+        "lines_ok": 27,
+        "lines_total": 249,
+        "errors": [],
+        "duration_s": 2.284
+      }
+    },
+    "abort_rehome": {
+      "homed": true,
+      "elapsed_s": 3.73
+    },
+    "abort_status_final": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": "COM8",
+      "attached": true,
+      "homed": true,
+      "job_id": "20261223-162843-lbk9-abort-240seg",
+      "job_state": "aborted",
+      "lines_done": 27,
+      "lines_total": 249,
+      "percent": 10.8,
+      "session_id": "70ef77fa2ab2",
+      "session_level": "machine",
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      },
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "last_job": {
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "state": "aborted",
+        "end_state": "Aborted",
+        "lines_ok": 27,
+        "lines_total": 249,
+        "errors": [],
+        "duration_s": 2.284
+      }
+    },
+    "finalize": {
+      "final_status": {
+        "state": "idle",
+        "machine_id": "hanboost-t1-pro",
+        "port": "COM8",
+        "attached": true,
+        "homed": true,
+        "machine_status": {
+          "state": "Idle",
+          "wpos": null,
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {}
+        },
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "wpos": null,
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "job_id": "20261223-162843-lbk9-abort-240seg",
+        "lines_done": 27,
+        "lines_total": 249,
+        "job_state": "aborted",
+        "session_id": "bc1106836f89",
+        "session_level": "read",
+        "last_job": {
+          "job_id": "20261223-162843-lbk9-abort-240seg",
+          "state": "aborted",
+          "end_state": "Aborted",
+          "lines_ok": 27,
+          "lines_total": 249,
+          "errors": [],
+          "duration_s": 2.284
+        }
+      },
+      "audit_pre_shutdown": {
+        "ok": true,
+        "msg": "ok",
+        "records": 27
+      },
+      "shutdown_rpc": {
+        "ok": true,
+        "was_streaming": false
+      },
+      "after_shutdown_get_status": {
+        "answering": true,
+        "state": "idle",
+        "attached": false,
+        "homed": false,
+        "port": null
+      },
+      "audit_post_shutdown": {
+        "ok": true,
+        "msg": "ok",
+        "records": 28,
+        "last_hash": "f4af2340db0239dba1a820f9c95ff14747ac32e824431f7cb669d24c219e9e3f",
+        "sha256": "dfacd04c4763031abb38c6b261d2f5fcba9247254b136b1ef07358db8e96c88a"
+      },
+      "daemon_json_exists_after_shutdown": true
+    }
+  },
+  "events": [],
+  "laserbeakd_version": "0.1.0"
+}

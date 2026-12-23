@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Background (remove this rect for a transparent background) -->
+  <rect width="512" height="512" fill="#1E1E1E" />
+
+  <!-- Beak & Brow Outline -->
+  <g fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Top Head/Brow Sweep -->
+    <path d="M 88 150 C 145 125, 225 135, 255 172" />
+    
+    <!-- Upper Hooked Beak -->
+    <path d="M 255 172 C 325 175, 365 225, 336 284 C 324 248, 295 242, 270 248 C 242 238, 195 244, 155 266 C 185 232, 232 232, 235 205 C 237 188, 245 178, 255 172 Z" />
+    
+    <!-- Lower Mandible -->
+    <path d="M 155 266 C 202 275, 252 300, 294 328 C 266 340, 232 325, 200 315 C 182 308, 178 282, 155 266 Z" />
+    
+    <!-- Inner Mouth Notch -->
+    <path d="M 262 246 L 222 266 L 294 328" />
+    
+    <!-- Lower Throat Sweep -->
+    <path d="M 132 356 C 150 322, 195 308, 238 325" />
+  </g>
+
+  <!-- Laser Beam & Starburst Spark -->
+  <g>
+    <!-- Laser Beam -->
+    <line x1="274" y1="276" x2="394" y2="346" stroke="#BAFF39" stroke-width="11" stroke-linecap="round" />
+    
+    <!-- Starburst Spark -->
+    <polygon points="394,312 400,336 422,324 405,343 430,346 405,351 418,370 398,354 398,382 390,354 366,352 387,344 374,330 391,338" fill="#BAFF39" />
+    
+    <!-- Accent Spark Particles -->
+    <line x1="421" y1="316" x2="417" y2="320" stroke="#BAFF39" stroke-width="4" stroke-linecap="round" />
+    <line x1="375" y1="374" x2="371" y2="378" stroke="#BAFF39" stroke-width="4" stroke-linecap="round" />
+  </g>
+</svg>

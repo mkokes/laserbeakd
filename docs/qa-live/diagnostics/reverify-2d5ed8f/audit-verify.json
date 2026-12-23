@@ -1,0 +1,232 @@
+{
+  "verify_audit_chain": {
+    "ok": true,
+    "msg": "ok"
+  },
+  "records_total": 56,
+  "existing_records_from_first_pass": 28,
+  "new_records_this_run": 28,
+  "new_seq_range": [
+    29,
+    56
+  ],
+  "new_action_counts": {
+    "grant_access": 8,
+    "attach": 1,
+    "home": 3,
+    "prepare_job": 2,
+    "frame": 2,
+    "arm_job": 3,
+    "mint_grant": 3,
+    "send": 3,
+    "abort": 2,
+    "shutdown": 1
+  },
+  "new_results": {
+    "ok": 23,
+    "dict": 2,
+    "started": 3
+  },
+  "new_intervene_watchdog_records": 0,
+  "last_hash": "f3d79fd3bd446216a061000e0a7c5348a06afae8273f3680303dec4474d90e90",
+  "audit_jsonl_sha256": "a68b417086b0a6321714da8dc4db497a2d9e3ec0b9be9b24285bd8473a271280",
+  "audit_jsonl_bytes": 18788,
+  "new_records": [
+    {
+      "seq": 29,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 30,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 31,
+      "action": "attach",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 32,
+      "action": "home",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 33,
+      "action": "prepare_job",
+      "actor": "rpc",
+      "result": "dict",
+      "token": null
+    },
+    {
+      "seq": 34,
+      "action": "frame",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 35,
+      "action": "prepare_job",
+      "actor": "rpc",
+      "result": "dict",
+      "token": null
+    },
+    {
+      "seq": 36,
+      "action": "frame",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 37,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 38,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 39,
+      "action": "arm_job",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 40,
+      "action": "mint_grant",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 41,
+      "action": "send",
+      "actor": "rpc",
+      "result": "started",
+      "token": null
+    },
+    {
+      "seq": 42,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 43,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 44,
+      "action": "arm_job",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 45,
+      "action": "mint_grant",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 46,
+      "action": "send",
+      "actor": "rpc",
+      "result": "started",
+      "token": null
+    },
+    {
+      "seq": 47,
+      "action": "abort",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 48,
+      "action": "home",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 49,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 50,
+      "action": "grant_access",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 51,
+      "action": "arm_job",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 52,
+      "action": "mint_grant",
+      "actor": "admin",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 53,
+      "action": "send",
+      "actor": "rpc",
+      "result": "started",
+      "token": null
+    },
+    {
+      "seq": 54,
+      "action": "abort",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 55,
+      "action": "home",
+      "actor": "rpc",
+      "result": "ok",
+      "token": null
+    },
+    {
+      "seq": 56,
+      "action": "shutdown",
+      "actor": "daemon",
+      "result": "ok",
+      "token": null
+    }
+  ]
+}

@@ -1,0 +1,1349 @@
+"""Daemon core: single-writer serial ownership, job state machine, slot+lock, JSON-RPC methods.
+
+The daemon is the only process that opens the serial port. Clients (MCP/HTTP facades)
+talk to it over the JSON-RPC surface in `rpc.py` (loopback TCP, newline-delimited
+JSON-RPC 2.0). Session access levels, single-use grants and an audit hook live here so
+the full safety gate (LBK-7) plugs in without changing the call surface.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from laserbeakd import __version__
+from laserbeakd.discovery import discover_ports, match_ports
+from laserbeakd.jobs import JobFolder, clear_tmp, list_jobs, open_job, rotate_logs
+from laserbeakd.paths import Roots
+from laserbeakd.profiles import MachineProfile
+from laserbeakd.store import ProfileStore
+from laserbeakd.transport import (
+    GrblDeviceError,
+    GrblStreamer,
+    GrblTimeout,
+    probe,
+)
+
+LEVELS = {"read": 0, "design": 1, "machine": 2}
+
+# Tool → minimum session access level (see PLAN.md "Access levels & audit").
+TOOL_LEVELS: dict[str, str] = {
+    "ping": "read",
+    "get_status": "read",
+    "get_job": "read",
+    "list_jobs": "read",
+    "list_machines": "read",
+    "use_machine": "read",
+    "get_profile": "read",
+    "detect_device": "read",
+    "probe": "read",
+    "preview": "read",
+    "grant_access": "read",
+    "abort": "read",
+    "shutdown": "read",
+    "mint_grant": "design",
+    "prepare_job": "design",
+    "arm_job": "design",
+    "set_profile": "design",
+    "attach": "design",
+    "home": "machine",
+    "frame": "machine",
+    "send": "machine",
+}
+
+STATES = ("idle", "preparing", "armed", "streaming", "error")
+
+
+class RpcError(Exception):
+    def __init__(self, code: int, message: str, data: Any = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+# JSON-RPC error codes used by the daemon
+ERR_PARAMS = -32602
+ERR_PERMISSION = -32001
+ERR_NOT_FOUND = -32002
+ERR_BUSY = -32003
+ERR_STATE = -32004
+ERR_DEVICE = -32005
+
+
+@dataclass
+class Session:
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    level: str = "read"
+    actor: str = "rpc"
+    granted_at: float = 0.0
+    admin: bool = False  # human-only admin channel (CLI); never set on agent-facing sockets
+
+    def has_level(self, required: str) -> bool:
+        return LEVELS.get(self.level, 0) >= LEVELS.get(required, 0)
+
+
+# Tools that never move or fire — safe at any level; abort is always live.
+ALWAYS_ALLOWED = {"abort", "ping"}
+# Names that must never exist as tools ("fire is never a standalone tool").
+FORBIDDEN_TOOL_NAMES = (
+    "fire",
+    "test_fire",
+    "laser_on",
+    "laseron",
+    "jog_with_power",
+    "beam_on",
+    "pwm_test",
+)
+
+
+class TokenStore:
+    """Single-use grants bound to an exact scope (e.g. `$n` delta, job_id), with expiry."""
+
+    def __init__(self, clock: Callable[[], float] | None = None) -> None:
+        self._tokens: dict[str, dict] = {}
+        self._lock = threading.Lock()
+        self._clock = clock or time.time
+
+    @staticmethod
+    def _scope_key(kind: str, scope: Any) -> str:
+        return json.dumps({"kind": kind, "scope": scope}, sort_keys=True, separators=(",", ":"))
+
+    def mint(self, kind: str, scope: Any, ttl_s: float | None = None) -> str:
+        token = uuid.uuid4().hex
+        now = self._clock()
+        with self._lock:
+            self._tokens[token] = {
+                "kind": kind,
+                "scope": scope,
+                "expires_at": (now + ttl_s) if ttl_s is not None else None,
+            }
+        return token
+
+    def consume(self, token: str | None, kind: str, scope: Any) -> bool:
+        if not token:
+            return False
+        now = self._clock()
+        with self._lock:
+            rec = self._tokens.get(token)
+            if rec is None:
+                return False
+            expires_at = rec.get("expires_at")
+            if expires_at is not None and now > expires_at:
+                del self._tokens[token]
+                return False
+            if rec["kind"] != kind:
+                return False
+            if self._scope_key(kind, rec["scope"]) != self._scope_key(kind, scope):
+                return False
+            del self._tokens[token]
+            return True
+
+
+GENESIS_HASH = "0" * 64
+
+
+class AuditChain:
+    """Append-only, hash-chained audit log (`audit.jsonl`)."""
+
+    def __init__(self, path: Path, clock: Callable[[], float] | None = None):
+        self.path = path
+        self._lock = threading.Lock()
+        self._clock = clock or time.time
+        self._seq, self._prev_hash = self._load_tail()
+
+    def _load_tail(self) -> tuple[int, str]:
+        if not self.path.is_file():
+            return 0, GENESIS_HASH
+        last = None
+        for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.strip():
+                last = line
+        if last is None:
+            return 0, GENESIS_HASH
+        try:
+            rec = json.loads(last)
+            return int(rec.get("seq", 0)), str(rec.get("hash", GENESIS_HASH))
+        except (ValueError, TypeError):
+            return 0, GENESIS_HASH
+
+    @staticmethod
+    def _hash_record(prev_hash: str, body: dict) -> str:
+        payload = json.dumps(body, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha256((prev_hash + payload).encode("utf-8")).hexdigest()
+
+    def append(self, record: dict) -> dict:
+        with self._lock:
+            seq = self._seq + 1
+            prev = self._prev_hash
+            body = {
+                "seq": seq,
+                "ts": self._clock(),
+                "actor": record.get("actor"),
+                "action": record.get("action"),
+                "args": record.get("args"),
+                "result": record.get("result"),
+                "token": record.get("token"),
+                "prev_hash": prev,
+            }
+            body["hash"] = self._hash_record(prev, body)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(body, sort_keys=True, default=str) + "\n")
+            self._seq, self._prev_hash = seq, body["hash"]
+            return body
+
+
+def verify_audit_chain(path: Path) -> tuple[bool, str]:
+    """Verify an audit.jsonl file: seq monotonic, prev_hash links, hash recomputes."""
+    if not path.is_file():
+        return False, "missing"
+    prev = GENESIS_HASH
+    expected_seq = 1
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            return False, f"line {n}: not JSON"
+        body = {k: rec.get(k) for k in ("seq", "ts", "actor", "action", "args", "result", "token", "prev_hash")}
+        if rec.get("prev_hash") != prev:
+            return False, f"line {n}: prev_hash mismatch"
+        if rec.get("seq") != expected_seq:
+            return False, f"line {n}: seq mismatch"
+        if rec.get("hash") != AuditChain._hash_record(prev, body):
+            return False, f"line {n}: hash mismatch"
+        prev = rec["hash"]
+        expected_seq += 1
+    return True, "ok"
+
+
+_COORD_RE = re.compile(r"([XY])(-?\d+(?:\.\d+)?)")
+_FEED_RE = re.compile(r"F(-?\d+(?:\.\d+)?)")
+_SPEED_RE = re.compile(r"S(-?\d+(?:\.\d+)?)")
+_PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
+
+
+_MOVE_RE = re.compile(r"^(G0|G1)(?=\s|$|[XYZFS])")
+_LASER_ON_RE = re.compile(r"^M[34](?=\s|$|S)")
+# exact, parameter-less lines that are safe to pass through untouched
+_SAFE_STANDALONE = {"G21", "G90", "G17", "G94", "M5", "M9"}
+
+
+def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str | None:
+    """Per-line safety re-check in the send path. Fails closed: only recognised lines pass.
+
+    Validation is case-insensitive (GRBL accepts lowercase); the caller streams the
+    original line unchanged.
+    """
+    s = line.strip().upper()
+    if not s or s.startswith(";"):
+        return None
+    if s.startswith(("$", "?")):
+        return f"raw controller command not permitted in a job: {s!r}"
+    if _LASER_ON_RE.match(s):
+        if profile.laser_mode != 1:
+            return "laser-on line in a profile with $32 != 1"
+        m = _SPEED_RE.search(s)
+        if m and float(m.group(1)) > profile.s_scale.max:
+            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if not homed and profile.homing.require_homed:
+            return "motion/laser line while not homed"
+        return None
+    if _MOVE_RE.match(s):
+        if s in _PARK_LINES:
+            return None
+        if not homed and profile.homing.require_homed:
+            return f"move line while not homed: {s!r}"
+        wa = profile.work_area
+        lo_x, hi_x = wa.margin_mm, wa.x - wa.margin_mm
+        lo_y, hi_y = wa.margin_mm, wa.y - wa.margin_mm
+        for axis, val in _COORD_RE.findall(s):
+            v = float(val)
+            lo, hi = (lo_x, hi_x) if axis == "X" else (lo_y, hi_y)
+            if v < lo - 1e-6 or v > hi + 1e-6:
+                return f"{axis}{val} outside envelope [{lo:g}, {hi:g}]"
+        m = _SPEED_RE.search(s)
+        if m and float(m.group(1)) > profile.s_scale.max:
+            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        m = _FEED_RE.search(s)
+        if m and float(m.group(1)) > profile.feed_max_mm_per_min:
+            return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
+        if re.search(r"[IJKR]", s):
+            return f"unsupported motion parameter in {s!r}"
+        return None
+    if s in _SAFE_STANDALONE:
+        return None
+    # fail closed: arcs (G2/G3), relative mode (G91), offsets (G92), anything unknown
+    return f"unrecognised or unsupported job line: {s!r}"
+
+
+@dataclass
+class JobProgress:
+    job_id: str
+    state: str = "armed"  # armed | streaming | done | error | aborted
+    lines_done: int = 0
+    lines_total: int = 0
+    percent: float = 0.0
+    errors: list[str] = field(default_factory=list)
+    started_at: float | None = None
+    finished_at: float | None = None
+    end_state: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "job_id": self.job_id,
+            "state": self.state,
+            "lines_done": self.lines_done,
+            "lines_total": self.lines_total,
+            "percent": self.percent,
+            "errors": list(self.errors),
+            "end_state": self.end_state,
+        }
+
+
+def _default_factory(**kwargs) -> Any:
+    import serial
+
+    return serial.Serial(**kwargs)
+
+
+class Daemon:
+    def __init__(
+        self,
+        roots: Roots,
+        *,
+        serial_factory: Callable[..., Any] | None = None,
+        settle: float | None = None,
+        stream_timeout: float = 5.0,
+        audit_hooks: list[Callable[[dict], None]] | None = None,
+        clock: Callable[[], float] | None = None,
+        session_idle_timeout: float = 1800.0,
+        token_ttl: float = 300.0,
+        watchdog_interval: float = 0.2,
+        watchdog_no_motion_s: float = 2.0,
+    ):
+        self.roots = roots.ensure()
+        self.store = ProfileStore(roots)
+        self.serial_factory = serial_factory or _default_factory
+        self.settle = settle
+        self.stream_timeout = stream_timeout
+        self._clock = clock or time.time
+        self.session_idle_timeout = session_idle_timeout
+        self.token_ttl = token_ttl
+        self.watchdog_interval = watchdog_interval
+        self.watchdog_no_motion_s = watchdog_no_motion_s
+        self._state = "idle"
+        self._state_lock = threading.RLock()
+        self._job: JobProgress | None = None
+        self._last_job: dict | None = None
+        self._job_folder: JobFolder | None = None
+        self._stream_thread: threading.Thread | None = None
+        self._aborted = False
+        self._homed = False
+        self._port: str | None = None
+        self._streamer: GrblStreamer | None = None
+        self._last_machine_status: dict | None = None
+        self._slots: dict[str, threading.Lock] = {}
+        self._slots_lock = threading.Lock()
+        self.tokens = TokenStore(clock=self._clock)
+        self.audit_hooks: list[Callable[[dict], None]] = list(audit_hooks or [])
+        self.audit_log = self.roots.logs_dir / "audit.jsonl"
+        self._audit_chain = AuditChain(self.audit_log, clock=self._clock)
+        self._closed = False
+        self._shutdown_event = threading.Event()
+        self._stream_lock = threading.Lock()
+        self._serial_lock = threading.RLock()
+        self._job_controller: str | None = None
+        self._watchdog_reason: str | None = None
+        self._watchdog_offending: str | None = None
+        self._current_line: str | None = None
+        self._last_sent_line: str | None = None
+        self._watchdog_stop = threading.Event()
+        self._watchdog_thread: threading.Thread | None = None
+        self._sessions: dict[str, Session] = {}
+        self._sessions_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ #
+    # public state helpers
+    # ------------------------------------------------------------------ #
+    @property
+    def state(self) -> str:
+        return self._state
+
+    @property
+    def closed(self) -> bool:
+        """True once `shutdown()` has run: the serve loop must stop and exit."""
+        return self._closed
+
+    @property
+    def shutdown_event(self) -> threading.Event:
+        return self._shutdown_event
+
+    def _set_state(self, state: str) -> None:
+        assert state in STATES, state
+        with self._state_lock:
+            self._state = state
+
+    def _slot_lock(self, machine_id: str) -> threading.Lock:
+        with self._slots_lock:
+            if machine_id not in self._slots:
+                self._slots[machine_id] = threading.Lock()
+            return self._slots[machine_id]
+
+    def is_job_running(self) -> bool:
+        return self._state in ("preparing", "streaming") or (
+            self._stream_thread is not None and self._stream_thread.is_alive()
+        )
+
+    # ------------------------------------------------------------------ #
+    # audit
+    # ------------------------------------------------------------------ #
+    def audit(self, actor: str, action: str, args: Any, result: Any, token: str | None = None) -> None:
+        rec = {
+            "ts": self._clock(),
+            "actor": actor,
+            "action": action,
+            "args": args,
+            "result": result,
+            "token": token,
+        }
+        for hook in self.audit_hooks:
+            try:
+                hook(rec)
+            except Exception:
+                pass
+        try:
+            self._audit_chain.append(rec)
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------------ #
+    # serial ownership
+    # ------------------------------------------------------------------ #
+    def attach(self, port: str, baud: int | None = None) -> dict:
+        self._require_attachable()
+        profile = self._active_profile()
+        baud = baud or profile.transport.baud
+        settle = self.settle if self.settle is not None else profile.transport.settle_s
+        self.detach()
+        conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
+        # drain whatever the board emits on open (only boards that reset on open emit
+        # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
+        deadline = time.monotonic() + settle
+        while time.monotonic() < deadline:
+            raw = conn.readline()
+            if not raw:
+                time.sleep(0.01)
+        self._streamer = GrblStreamer(
+            conn,
+            timeout=self.stream_timeout,
+            planner_sync=profile.laser_mode == 1,
+            rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+            # cap the queued-motion estimate at a full bed traversal at the profile's
+            # minimum feed: that is the worst legitimate trailing M5 wait, and the ceiling
+            # for dead-board detection
+            max_queued_motion_s=(
+                (profile.work_area.x + profile.work_area.y) * 60.0 / profile.min_feed_mm_per_min
+            ),
+        )
+        self._port = port
+        self._homed = False
+        self._last_machine_status = None
+        return {"port": port, "baud": baud, "attached": True}
+
+    def detach(self) -> None:
+        if self._streamer is not None:
+            try:
+                self._streamer.close()
+            except Exception:
+                pass
+        self._streamer = None
+        self._port = None
+        self._homed = False
+        self._last_machine_status = None
+
+    def _require_attachable(self) -> None:
+        if self.is_job_running():
+            raise RpcError(ERR_BUSY, "job running; cannot reattach while streaming")
+
+    def _require_streamer(self) -> GrblStreamer:
+        if self._streamer is None:
+            raise RpcError(ERR_STATE, "no serial port attached")
+        return self._streamer
+
+    def _active_profile(self) -> MachineProfile:
+        active = self.store.get_active_machine_id()
+        if not active:
+            raise RpcError(ERR_STATE, "no active machine selected")
+        try:
+            return self.store.get_machine(active)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+
+    # ------------------------------------------------------------------ #
+    # authorization
+    # ------------------------------------------------------------------ #
+    def register_session(self, session: Session) -> None:
+        with self._sessions_lock:
+            self._sessions[session.id] = session
+
+    def _refresh_session(self, session: Session) -> None:
+        """Expire elevated session levels after the idle timeout."""
+        if session.level != "read" and self.session_idle_timeout > 0:
+            if self._clock() - session.granted_at > self.session_idle_timeout:
+                old = session.level
+                session.level = "read"
+                session.granted_at = 0.0
+                self.audit(session.actor, "session_expired", {"from": old, "to": "read"}, "expired")
+
+    def _authorize(self, session: Session, method: str, token: str | None = None) -> str:
+        if method in ALWAYS_ALLOWED or session.admin:
+            return "any"
+        required = TOOL_LEVELS.get(method, "machine")
+        if not session.has_level(required):
+            self.audit(session.actor, method, {"level": session.level}, "denied:level")
+            raise RpcError(
+                ERR_PERMISSION, f"{method} requires access level '{required}', session has '{session.level}'"
+            )
+        return required
+
+    # ------------------------------------------------------------------ #
+    # RPC dispatch
+    # ------------------------------------------------------------------ #
+    def handle(self, session: Session, method: str, params: dict | None = None) -> Any:
+        params = params or {}
+        if not isinstance(params, dict):
+            raise RpcError(ERR_PARAMS, "params must be an object")
+        if method == "ping":
+            return {"pong": True, "version": __version__}
+        if self._closed and method not in ("abort", "shutdown"):
+            # shutdown really closed the daemon: refuse everything except the always-live
+            # abort and an idempotent shutdown (the serve loop is exiting anyway)
+            self.audit(session.actor, method, {"level": session.level}, "denied:closed")
+            raise RpcError(ERR_STATE, f"daemon has shut down; {method} refused")
+        handler = getattr(self, f"rpc_{method}", None)
+        if handler is None:
+            raise RpcError(-32601, f"method not found: {method}")
+        self._refresh_session(session)
+        # `abort` is always live at any level; everything else is level-checked.
+        if method == "abort":
+            return handler(session, params)
+        self._authorize(session, method, params.get("token"))
+        return handler(session, params)
+
+    # ------------------------------------------------------------------ #
+    # read-only RPCs
+    # ------------------------------------------------------------------ #
+    def rpc_get_status(self, session: Session, params: dict) -> dict:
+        active = self.store.get_active_machine_id()
+        job = self._job
+        out = {
+            "state": self._state,
+            "machine_id": active,
+            "port": self._port,
+            "attached": self._streamer is not None,
+            "homed": self._homed,
+            "machine_status": self._last_machine_status,
+            "wpos": (self._last_machine_status or {}).get("wpos"),
+            "mpos": (self._last_machine_status or {}).get("mpos"),
+            "fs": (self._last_machine_status or {}).get("fs"),
+            "job_id": job.job_id if job else None,
+            "lines_done": job.lines_done if job else 0,
+            "lines_total": job.lines_total if job else 0,
+            "percent": job.percent if job else 0.0,
+            "job_state": job.state if job else None,
+            "current_job": job.to_dict() if job else None,
+            "last_job": self._last_job,
+            "session_id": session.id,
+            "session_level": session.level,
+        }
+        if self._streamer is not None and not self.is_job_running():
+            # Never poll the serial port while a job is streaming: the stream owns the
+            # reader and a concurrent `?` would swallow `ok` lines (return the cache instead).
+            try:
+                with self._serial_lock:
+                    self._last_machine_status = self._streamer.request_status()
+                out["machine_status"] = self._last_machine_status
+                out["wpos"] = self._last_machine_status.get("wpos")
+                out["mpos"] = self._last_machine_status.get("mpos")
+                out["fs"] = self._last_machine_status.get("fs")
+            except (GrblTimeout, GrblDeviceError, OSError):
+                pass
+        return out
+
+    def rpc_get_job(self, session: Session, params: dict) -> dict:
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        if self._job is not None and self._job.job_id == job_id:
+            return self._job.to_dict()
+        try:
+            folder = open_job(self.roots, job_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        result = folder.read_result() or {}
+        lines_total = result.get("lines_total", 0)
+        lines_done = result.get("lines_ok", lines_total if result.get("end_state") else 0)
+        return {
+            "job_id": job_id,
+            "state": "error" if result.get("errors") else "done",
+            "lines_done": lines_done,
+            "lines_total": lines_total,
+            "percent": 100.0 if lines_total and lines_done >= lines_total else 0.0,
+            "errors": result.get("errors", []),
+            "end_state": result.get("end_state", ""),
+        }
+
+    def rpc_list_jobs(self, session: Session, params: dict) -> dict:
+        return {"jobs": [j.job_id for j in list_jobs(self.roots)]}
+
+    def rpc_list_machines(self, session: Session, params: dict) -> dict:
+        profiles = self.store.list_machines()
+        active = self.store.get_active_machine_id()
+        ports = discover_ports()
+        candidates = match_ports(profiles, ports)
+        matched: dict[str, list[dict]] = {}
+        for cand in candidates:
+            for mid in cand.machine_ids:
+                matched.setdefault(mid, []).append(
+                    {"device": cand.port.device, "ambiguous": cand.ambiguous}
+                )
+        out = []
+        for p in profiles:
+            connected = p.id == active and self._streamer is not None
+            hits = matched.get(p.id, [])
+            out.append(
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "active": p.id == active,
+                    "connected": connected,
+                    "detected": bool(hits),
+                    "candidate_ports": hits,
+                    "ambiguous": any(h["ambiguous"] for h in hits),
+                }
+            )
+        return {"machines": out, "active_machine_id": active}
+
+    def rpc_use_machine(self, session: Session, params: dict) -> dict:
+        machine_id = params.get("machine_id")
+        if not machine_id:
+            raise RpcError(ERR_PARAMS, "machine_id is required")
+        if self.is_job_running():
+            raise RpcError(ERR_BUSY, "refusing to switch machine while a job is running")
+        try:
+            self.store.set_active(machine_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        if self._port is not None:
+            self.detach()
+        self.audit(session.actor, "use_machine", {"machine_id": machine_id}, "ok")
+        return {"machine_id": machine_id, "active_machine_id": machine_id}
+
+    def rpc_get_profile(self, session: Session, params: dict) -> dict:
+        if params.get("machine_id") is not None:
+            machine_id = params["machine_id"]
+        else:
+            machine_id = self.store.get_active_machine_id()
+        if not machine_id:
+            raise RpcError(ERR_STATE, "no active machine selected")
+        try:
+            profile = self.store.get_machine(machine_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        return {
+            "machine": profile.to_dict(),
+            "materials": [m.to_dict() for m in self.store.list_materials()],
+        }
+
+    def rpc_prepare_job(self, session: Session, params: dict) -> dict:
+        from laserbeakd import artwork
+
+        source = params.get("source")
+        if not source:
+            raise RpcError(ERR_PARAMS, "source path is required")
+        try:
+            result = artwork.prepare_job(
+                self.roots,
+                source,
+                store=self.store,
+                machine_id=params.get("machine_id"),
+                material=params.get("material") or "wood",
+                material_id=params.get("material_id"),
+                thickness_mm=params.get("thickness_mm"),
+                size_mm=params.get("size_mm"),
+                mode=params.get("mode"),
+                threshold=int(params.get("threshold", 128)),
+                min_dot_mm=float(params.get("min_dot_mm", artwork.DEFAULT_MIN_DOT_MM)),
+                slug=params.get("slug"),
+            )
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
+        job_id = result["job_id"]
+        try:
+            prog = self.arm_job(job_id)
+        except RpcError:
+            raise
+        self.audit(session.actor, "prepare_job", {"source": str(source)}, {"job_id": job_id})
+        out = dict(result)
+        out["armed"] = prog.to_dict()
+        return out
+
+    def rpc_preview(self, session: Session, params: dict) -> dict:
+        from laserbeakd import artwork
+
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        try:
+            return artwork.preview_job(self.roots, job_id)
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+
+    def rpc_attach(self, session: Session, params: dict) -> dict:
+        port = params.get("port")
+        if not port:
+            raise RpcError(ERR_PARAMS, "port is required")
+        try:
+            out = self.attach(port, baud=params.get("baud"))
+        except Exception as e:
+            raise RpcError(ERR_DEVICE, f"attach failed: {e}") from e
+        self.audit(session.actor, "attach", {"port": port}, "ok")
+        return out
+
+    def rpc_detect_device(self, session: Session, params: dict) -> dict:
+        ports = discover_ports()
+        cands = match_ports(self.store.list_machines(), ports)
+        return {"ports": [c.to_dict() for c in cands]}
+
+    def rpc_probe(self, session: Session, params: dict) -> dict:
+        port = params.get("port")
+        if not port:
+            raise RpcError(ERR_PARAMS, "port is required")
+        baud = int(params.get("baud") or 115200)
+        r = probe(
+            port,
+            baud=baud,
+            timeout=float(params.get("timeout", 2.0)),
+            settle=float(params.get("settle", 1.5)),
+            serial_factory=self.serial_factory,
+        )
+        return r.to_dict()
+
+    # ------------------------------------------------------------------ #
+    # access / grants
+    # ------------------------------------------------------------------ #
+    def _require_admin(self, session: Session, action: str) -> None:
+        if not session.admin:
+            self.audit(session.actor, action, {"admin": False}, "denied:admin")
+            raise RpcError(
+                ERR_PERMISSION,
+                f"{action} is admin-only: use the human CLI admin channel "
+                f"(laserbeakd grant / laserbeakd mint-grant)",
+            )
+
+    def rpc_grant_access(self, session: Session, params: dict) -> dict:
+        self._require_admin(session, "grant_access")
+        level = params.get("level")
+        if level not in LEVELS:
+            raise RpcError(ERR_PARAMS, f"level must be one of {sorted(LEVELS)}")
+        target_id = params.get("session_id")
+        if target_id:
+            with self._sessions_lock:
+                target = self._sessions.get(target_id)
+            if target is None:
+                raise RpcError(ERR_NOT_FOUND, f"no active session {target_id!r}")
+        else:
+            target = session
+        old = target.level
+        target.level = level
+        target.granted_at = self._clock()
+        self.audit(
+            session.actor,
+            "grant_access",
+            {"session_id": target.id, "from": old, "to": level},
+            "ok",
+        )
+        return {"level": target.level, "session_id": target.id}
+
+    def rpc_mint_grant(self, session: Session, params: dict) -> dict:
+        self._require_admin(session, "mint_grant")
+        kind = params.get("kind")
+        scope = params.get("scope")
+        if kind not in ("send", "set_profile") or not isinstance(scope, dict):
+            raise RpcError(ERR_PARAMS, "kind must be send|set_profile with a dict scope")
+        if kind == "send":
+            if not scope.get("job_id"):
+                raise RpcError(ERR_PARAMS, "send grant scope requires job_id")
+            machine_id = scope.get("machine_id") or self.store.get_active_machine_id()
+            if not machine_id:
+                raise RpcError(ERR_STATE, "no active machine to bind the send grant to")
+            try:
+                self.store.get_machine(machine_id)
+            except KeyError as e:
+                raise RpcError(ERR_NOT_FOUND, str(e)) from e
+            scope = {"job_id": str(scope["job_id"]), "machine_id": machine_id}
+        if kind == "set_profile":
+            scope = self._normalize_delta_scope(scope)
+        ttl = params.get("ttl_s", self.token_ttl)
+        ttl = None if ttl is None else float(ttl)
+        token = self.tokens.mint(kind, scope, ttl_s=ttl)
+        self.audit(
+            session.actor,
+            "mint_grant",
+            {"kind": kind, "scope": scope, "ttl_s": ttl},
+            "ok",
+        )
+        return {"token": token, "kind": kind, "scope": scope, "ttl_s": ttl}
+
+    @staticmethod
+    def _normalize_delta_scope(scope: dict) -> dict:
+        machine_id = scope.get("machine_id")
+        delta = scope.get("delta")
+        if not machine_id or not isinstance(delta, dict) or not delta:
+            raise RpcError(ERR_PARAMS, "set_profile scope requires machine_id and non-empty delta")
+        norm = {}
+        for k, v in delta.items():
+            if not str(k).lstrip("-").isdigit() or isinstance(v, bool) or not isinstance(v, (int, float)):
+                raise RpcError(ERR_PARAMS, f"invalid delta entry {k!r}: {v!r}")
+            norm[str(int(k))] = v
+        return {"machine_id": machine_id, "delta": norm}
+
+    # ------------------------------------------------------------------ #
+    # job lifecycle
+    # ------------------------------------------------------------------ #
+    def arm_job(self, job_id: str, meta: dict | None = None) -> JobProgress:
+        """Validate a job folder's job.gcode and mark it armed (the job slot for the machine)."""
+        if self.is_job_running():
+            raise RpcError(ERR_BUSY, "another job is already running")
+        try:
+            folder = open_job(self.roots, job_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        if not folder.gcode_path.is_file():
+            raise RpcError(ERR_NOT_FOUND, f"job {job_id} has no job.gcode")
+        lines = self._read_gcode(folder.gcode_path)
+        if not lines:
+            raise RpcError(ERR_STATE, f"job {job_id} has no executable lines")
+        result = folder.read_result() or {}
+        active = self.store.get_active_machine_id()
+        job_machine = result.get("machine_id")
+        if job_machine and active and job_machine != active:
+            raise RpcError(
+                ERR_STATE,
+                f"job {job_id} was prepared for machine '{job_machine}', active is '{active}'",
+            )
+        if meta:
+            result.update(meta)
+        result.setdefault("job_id", job_id)
+        folder.write_result(result)
+        self._set_state("preparing")
+        self._job_folder = folder
+        self._job = JobProgress(job_id=job_id, state="armed", lines_total=len(lines))
+        self._set_state("armed")
+        return self._job
+
+    def rpc_arm_job(self, session: Session, params: dict) -> dict:
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        prog = self.arm_job(job_id, params.get("meta"))
+        self.audit(session.actor, "arm_job", {"job_id": job_id}, "ok")
+        return prog.to_dict()
+
+    @staticmethod
+    def _read_gcode(path: Path) -> list[str]:
+        lines = []
+        for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = raw.strip()
+            if not s or s.startswith(";"):
+                continue
+            lines.append(s)
+        return lines
+
+    def rpc_home(self, session: Session, params: dict) -> dict:
+        streamer = self._require_streamer()
+        try:
+            streamer.send_line("$H")
+        except (GrblDeviceError, GrblTimeout) as e:
+            raise RpcError(ERR_DEVICE, str(e)) from e
+        self._homed = True
+        self.audit(session.actor, "home", {}, "ok")
+        return {"homed": True}
+
+    def rpc_frame(self, session: Session, params: dict) -> dict:
+        """Beam-off bounding-box trace (G0 moves only — never turns the laser on)."""
+        job_id = params.get("job_id")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        try:
+            folder = open_job(self.roots, job_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        result = folder.read_result() or {}
+        profile = self._active_profile()
+        wa = profile.work_area
+        bbox = result.get("bbox") or {}
+        x0 = bbox.get("x_min", wa.margin_mm)
+        y0 = bbox.get("y_min", wa.margin_mm)
+        x1 = bbox.get("x_max", wa.x - wa.margin_mm)
+        y1 = bbox.get("y_max", wa.y - wa.margin_mm)
+        lines = [
+            "G21",
+            "G90",
+            "M5",
+            f"G0 X{x0:.3f} Y{y0:.3f}",
+            f"G0 X{x1:.3f} Y{y0:.3f}",
+            f"G0 X{x1:.3f} Y{y1:.3f}",
+            f"G0 X{x0:.3f} Y{y1:.3f}",
+            f"G0 X{x0:.3f} Y{y0:.3f}",
+            "G0 X0.000 Y0.000",
+        ]
+        for line in lines:
+            violation = validate_stream_line(line, profile, self._homed)
+            if violation:
+                raise RpcError(ERR_STATE, f"frame refused: {violation}")
+        streamer = self._require_streamer()
+        try:
+            for line in lines:
+                streamer.send_line(line)
+        except (GrblDeviceError, GrblTimeout) as e:
+            raise RpcError(ERR_DEVICE, str(e)) from e
+        self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
+        return {"job_id": job_id, "lines": lines, "laser_on": False}
+
+    def rpc_send(self, session: Session, params: dict) -> dict:
+        job_id = params.get("job_id")
+        token = params.get("token")
+        if not job_id:
+            raise RpcError(ERR_PARAMS, "job_id is required")
+        if self._job is None or self._job.job_id != job_id:
+            raise RpcError(ERR_STATE, f"job {job_id} is not armed")
+        if self._state != "armed":
+            raise RpcError(ERR_STATE, f"cannot send while state is '{self._state}'")
+        if self._streamer is None:
+            raise RpcError(ERR_STATE, "no serial port attached")
+        profile = self._active_profile()
+        if profile.homing.require_homed and not self._homed:
+            raise RpcError(ERR_STATE, "machine is not homed; run home first")
+        folder_check = self._job_folder or open_job(self.roots, job_id)
+        job_machine = (folder_check.read_result() or {}).get("machine_id")
+        if job_machine and job_machine != profile.id:
+            raise RpcError(
+                ERR_STATE,
+                f"job {job_id} was prepared for machine '{job_machine}', active is '{profile.id}'",
+            )
+        if not self.tokens.consume(token, "send", {"job_id": job_id, "machine_id": profile.id}):
+            self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
+            raise RpcError(
+                ERR_PERMISSION,
+                "missing or invalid single-use send grant for this job/machine",
+            )
+        machine_id = profile.id
+        lock = self._slot_lock(machine_id)
+        if not lock.acquire(blocking=False):
+            raise RpcError(ERR_BUSY, f"machine '{machine_id}' already has a running job")
+        try:
+            folder = self._job_folder or open_job(self.roots, job_id)
+            lines = self._read_gcode(folder.gcode_path)
+            self._aborted = False
+            self._watchdog_reason = None
+            self._job_controller = session.id
+            self._current_line = None
+            self._last_sent_line = None
+            self._job.state = "streaming"
+            self._job.lines_done = 0
+            self._job.percent = 0.0
+            self._job.started_at = self._clock()
+            self._job.errors = []
+            self._set_state("streaming")
+            self._watchdog_stop = threading.Event()
+            self._stream_thread = threading.Thread(
+                target=self._stream_worker,
+                args=(machine_id, folder, lines, lock, profile),
+                name=f"laserbeakd-stream-{job_id}",
+                daemon=True,
+            )
+            self._watchdog_thread = None
+            self._stream_thread.start()
+        except Exception:
+            lock.release()
+            self._set_state("error")
+            raise
+        self.audit(session.actor, "send", {"job_id": job_id}, "started", token)
+        return {"job_id": job_id, "started": True, "lines_total": len(lines)}
+
+    # ------------------------------------------------------------------ #
+    # stopped-sender watchdog
+    # ------------------------------------------------------------------ #
+    def end_session(self, session: Session) -> None:
+        """Clean up a client session on disconnect (EOF or abrupt reset).
+
+        Drops its elevated access level and in-flight controller state; if it was the
+        controlling client of a streaming job the watchdog path runs.
+        """
+        try:
+            session.level = "read"
+            session.granted_at = 0.0
+            with self._sessions_lock:
+                self._sessions.pop(session.id, None)
+            self.client_disconnected(session)
+        except Exception:
+            pass
+        if self._job_controller == session.id and self._state != "streaming":
+            self._job_controller = None
+
+    def client_disconnected(self, session: Session) -> None:
+        """Called by the RPC server when a client connection closes mid-job."""
+        if (
+            self._state == "streaming"
+            and self._job_controller is not None
+            and session.id == self._job_controller
+            and self._watchdog_reason is None
+        ):
+            self._trigger_watchdog("client_disconnected")
+
+    def _trigger_watchdog(self, reason: str) -> None:
+        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line."""
+        if self._watchdog_reason is not None:
+            return
+        self._watchdog_reason = reason
+        offending = self._current_line or self._last_sent_line
+        self._watchdog_offending = offending
+        self.audit("watchdog", "intervene", {"reason": reason, "line": offending}, "intervened")
+        streamer = self._streamer
+        if streamer is not None:
+            # soft reset wipes GRBL's position reference; require homing again
+            self._homed = False
+            try:
+                # realtime feed hold is a single byte and always immediate
+                streamer.feed_hold()
+                time.sleep(0.02)
+                acquired = self._serial_lock.acquire(timeout=1.0)
+                try:
+                    if acquired:
+                        prev_timeout = streamer.timeout
+                        streamer.timeout = min(prev_timeout, 0.3)
+                        try:
+                            # safety M5: never wait for queued motion — the feed hold is
+                            # already active and the soft reset follows immediately
+                            streamer.send_line("M5", allow_sync_wait=False)
+                        except (GrblDeviceError, GrblTimeout, OSError):
+                            pass
+                        finally:
+                            streamer.timeout = prev_timeout
+                    try:
+                        streamer.soft_reset()
+                    except OSError:
+                        pass
+                finally:
+                    if acquired:
+                        self._serial_lock.release()
+            except Exception:
+                pass
+
+    def _watchdog_poll(
+        self,
+        streamer: GrblStreamer,
+        state: dict,
+    ) -> str | None:
+        """Poll `?` between lines; return a watchdog reason if beam is on without motion."""
+        now = time.monotonic()
+        try:
+            with self._serial_lock:
+                st = streamer.request_status()
+        except (GrblTimeout, GrblDeviceError, OSError):
+            return None
+        if not st:
+            return None
+        self._last_machine_status = st
+        pos = tuple(st.get("wpos") or st.get("mpos") or [])
+        if pos != state.get("last_pos"):
+            state["last_pos"] = pos
+            state["last_motion_at"] = now
+            return None
+        laser_on = bool(st.get("spindle"))
+        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
+            return "laser_on_no_motion"
+        return None
+
+    def _stream_worker(
+        self,
+        machine_id: str,
+        folder: JobFolder,
+        lines: list[str],
+        lock: threading.Lock,
+        profile: MachineProfile,
+    ) -> None:
+        streamer = self._streamer
+        assert streamer is not None and self._job is not None
+        job = self._job
+        start = time.monotonic()
+        lines_ok = 0
+        errors: list[str] = []
+        end_state = "Idle"
+        aborted = False
+        wd_state: dict = {"last_pos": None, "last_motion_at": time.monotonic(), "last_poll": 0.0}
+        try:
+            with folder.evidence_path.open("w", encoding="utf-8") as ev:
+                ev.write(f"# job {job.job_id} machine {machine_id} lines {len(lines)}\n")
+                for i, line in enumerate(lines):
+                    if self._aborted:
+                        aborted = True
+                        end_state = "Aborted"
+                        break
+                    if self._watchdog_reason:
+                        end_state = "Watchdog"
+                        break
+                    # between-line status poll: beam on (S > 0) with no motion for N seconds?
+                    if time.monotonic() - wd_state["last_poll"] >= self.watchdog_interval:
+                        wd_state["last_poll"] = time.monotonic()
+                        reason = self._watchdog_poll(streamer, wd_state)
+                        if reason:
+                            self._trigger_watchdog(reason)
+                            end_state = "Watchdog"
+                            break
+                    # per-line safety gate: envelope clamp, S/F caps, homed-before-move
+                    violation = validate_stream_line(line, profile, self._homed)
+                    if violation is not None:
+                        msg = f"guard violation: {violation}"
+                        errors.append(msg)
+                        job.errors = errors
+                        ev.write(f"! {line}\n< {msg}\n")
+                        end_state = "GuardViolation"
+                        # fail closed: stop the beam via the watchdog intervention
+                        self._current_line = line
+                        self._trigger_watchdog("guard_violation")
+                        self._current_line = None
+                        break
+                    ev.write(f"> {line}\n")
+                    self._current_line = line
+                    try:
+                        with self._serial_lock:
+                            streamer.send_line(line)
+                    except GrblDeviceError as e:
+                        msg = str(e)
+                        errors.append(msg)
+                        end_state = "Alarm" if "ALARM" in msg else "Error"
+                        ev.write(f"< {msg}\n")
+                        job.errors = errors
+                        # fail closed: error/ALARM must still stop the beam
+                        self._trigger_watchdog("device_error")
+                        self._current_line = None
+                        break
+                    except GrblTimeout as e:
+                        if self._aborted:
+                            # aborted while waiting: the abort's soft reset already stopped
+                            # the machine, so do not run a second (watchdog) intervention
+                            ev.write("< abort: no ok for in-flight line after soft reset\n")
+                            aborted = True
+                            end_state = "Aborted"
+                            self._current_line = None
+                            break
+                        msg = f"timeout: {e}"
+                        errors.append(msg)
+                        job.errors = errors
+                        ev.write(f"< {msg}\n")
+                        self._trigger_watchdog("ok_timeout")
+                        end_state = "Watchdog"
+                        self._current_line = None
+                        break
+                    if self._aborted or self._watchdog_reason:
+                        # the ok that satisfied this line arrived after an abort/watchdog
+                        # soft reset, so the line never executed: do not count it as ok
+                        # (lines_ok must never exceed lines_done)
+                        ev.write("< abort/reset before ok; line not counted\n")
+                        aborted = self._aborted
+                        end_state = "Aborted" if aborted else "Watchdog"
+                        self._current_line = None
+                        break
+                    lines_ok += 1
+                    ev.write("ok\n")
+                    self._last_sent_line = line
+                    self._current_line = None
+                    job.lines_done = i + 1
+                    job.percent = round(100.0 * (i + 1) / max(len(lines), 1), 1)
+                duration = time.monotonic() - start
+                if self._aborted:
+                    aborted = True
+                    end_state = "Aborted"
+                    # the intervention trail, recorded exactly once (was duplicated)
+                    ev.write("# abort requested; stream stopped\n")
+                    ev.write("# abort: feed hold -> soft reset (0x18); beam off; homed cleared\n")
+                if self._watchdog_reason:
+                    if end_state == "Idle":
+                        end_state = "Watchdog"
+                    offending = self._watchdog_offending
+                    ev.write(
+                        f"# watchdog: {self._watchdog_reason} offending_line="
+                        f"{offending if offending is not None else '<none>'}\n"
+                    )
+                    ev.write("# watchdog: feed hold -> M5 -> soft reset\n")
+                if aborted:
+                    job.state = "aborted"
+                elif self._watchdog_reason or errors:
+                    job.state = "error"
+                else:
+                    job.state = "done"
+                job.end_state = end_state
+                job.finished_at = self._clock()
+                ev.write(
+                    f"# done lines_ok={lines_ok} lines_total={len(lines)} errors={len(errors)} "
+                    f"duration_s={duration:.2f} end_state={end_state}\n"
+                )
+        finally:
+            duration = time.monotonic() - start
+            self._watchdog_stop.set()
+            wt = self._watchdog_thread
+            if wt is not None and wt is not threading.current_thread():
+                wt.join(timeout=1.0)
+            if self._aborted:
+                end_state = "Aborted"
+                job.state = "aborted"
+                self._set_state("idle")
+            elif self._watchdog_reason or errors:
+                job.state = "error"
+                self._set_state("error")
+            else:
+                job.state = "done"
+                self._set_state("idle")
+            self._current_line = None
+            result = folder.read_result() or {}
+            result.update(
+                {
+                    "job_id": job.job_id,
+                    "machine_id": machine_id,
+                    "lines_total": len(lines),
+                    "lines_ok": lines_ok,
+                    "errors": errors,
+                    "duration_s": round(duration, 3),
+                    "end_state": end_state,
+                    "state": job.state,
+                }
+            )
+            folder.write_result(result)
+            self._last_job = {
+                "job_id": job.job_id,
+                "state": job.state,
+                "end_state": end_state,
+                "lines_ok": lines_ok,
+                "lines_total": len(lines),
+                "errors": errors,
+                "duration_s": round(duration, 3),
+            }
+            try:
+                clear_tmp(self.roots)
+            except OSError:
+                pass
+            lock.release()
+            self._aborted = False
+
+    # ------------------------------------------------------------------ #
+    # settings write (token bound to exact delta + read-back diff)
+    # ------------------------------------------------------------------ #
+    def rpc_set_profile(self, session: Session, params: dict) -> dict:
+        machine_id = params.get("machine_id") or self.store.get_active_machine_id()
+        delta = params.get("delta")
+        token = params.get("token")
+        if not machine_id or not isinstance(delta, dict) or not delta:
+            raise RpcError(ERR_PARAMS, "machine_id and non-empty delta are required")
+        scope = self._normalize_delta_scope({"machine_id": machine_id, "delta": delta})
+        if scope["machine_id"] != self.store.get_active_machine_id():
+            raise RpcError(ERR_STATE, "set_profile only applies to the active machine")
+        if not self.tokens.consume(token, "set_profile", scope):
+            self.audit(session.actor, "set_profile", scope, "denied:token", token)
+            raise RpcError(ERR_PERMISSION, "missing or invalid single-use grant for this exact delta")
+        streamer = self._require_streamer()
+        try:
+            profile = self.store.get_machine(machine_id)
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
+        try:
+            for key, value in scope["delta"].items():
+                v = int(value) if float(value).is_integer() else value
+                streamer.send_line(f"${key}={v}")
+            res = streamer.send_line("$$")
+        except (GrblDeviceError, GrblTimeout) as e:
+            self.audit(session.actor, "set_profile", scope, f"error:{e}", token)
+            raise RpcError(ERR_DEVICE, str(e)) from e
+        readback: dict[str, float] = {}
+        for msg in res.get("messages", []):
+            s = msg.strip()
+            if s.startswith("$") and "=" in s:
+                k, _, val = s[1:].partition("=")
+                try:
+                    readback[str(int(k))] = float(val) if "." in val else int(val)
+                except ValueError:
+                    continue
+        expected = dict(profile.grbl_settings)
+        expected.update({k: (int(v) if float(v).is_integer() else v) for k, v in scope["delta"].items()})
+        from laserbeakd.grbl_nc import settings_delta
+
+        diff = settings_delta(expected, readback)
+        if not diff and readback:
+            profile.grbl_settings = {k: readback.get(k, v) for k, v in profile.grbl_settings.items()}
+            self.store.save_machine(profile)
+        out = {
+            "machine_id": machine_id,
+            "applied": scope["delta"],
+            "readback": readback,
+            "diff": diff,
+            "zero": len(diff) == 0,
+        }
+        self.audit(session.actor, "set_profile", scope, "ok" if out["zero"] else "diff", token)
+        return out
+
+    # ------------------------------------------------------------------ #
+    # abort / shutdown
+    # ------------------------------------------------------------------ #
+    def rpc_abort(self, session: Session, params: dict) -> dict:
+        was_streaming = self._state == "streaming"
+        self._aborted = True
+        if self._streamer is not None:
+            try:
+                self._streamer.abort()
+            except Exception:
+                pass
+            # abort ends in a soft reset → position reference lost, must re-home
+            self._homed = False
+        self.audit(session.actor, "abort", {}, "ok")
+        return {"aborted": True, "was_streaming": was_streaming}
+
+    def wait_for_job(self, timeout: float = 5.0) -> None:
+        t = self._stream_thread
+        if t is not None:
+            t.join(timeout=timeout)
+
+    def shutdown(self) -> dict:
+        if self._closed:
+            return {"ok": True, "was_streaming": False}
+        was_streaming = self._state == "streaming"
+        if was_streaming:
+            try:
+                self.rpc_abort(Session(actor="daemon"), {})
+            except Exception:
+                pass
+        self.wait_for_job(timeout=5.0)
+        self.detach()
+        try:
+            rotate_logs(self.roots)
+        except OSError:
+            pass
+        self._set_state("idle")
+        self._closed = True
+        self._shutdown_event.set()
+        self.audit("daemon", "shutdown", {"was_streaming": was_streaming}, "ok")
+        return {"ok": True, "was_streaming": was_streaming}
+
+    def rpc_shutdown(self, session: Session, params: dict) -> dict:
+        return self.shutdown()
