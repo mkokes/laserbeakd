@@ -1,0 +1,26 @@
+{
+ "open_ok": true,
+ "open_s": 0.002,
+ "raw_lines": [
+  "<Idle|MPos:0.000,0.000,0.000|FS:0,0>"
+ ],
+ "closed": true,
+ "parsed_status": {
+  "state": "Idle",
+  "wpos": null,
+  "mpos": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "fs": [
+   0.0,
+   0.0
+  ],
+  "feed": 0.0,
+  "spindle": 0.0,
+  "fields": {}
+ },
+ "idle": true,
+ "spindle_zero": true
+}

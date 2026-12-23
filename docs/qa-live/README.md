@@ -11,6 +11,16 @@ hardware)".
 | `20261223-162843-lbk9-abort-240seg/` | Abort job: the same 10 × 10 mm outline drawn as a 240-segment polygon (249 lines) so the stream was long enough to abort mid-flight (`abort` at 26/249). Ended `Aborted`, `errors []`. |
 | `diagnostics/` | Raw evidence for the two probe/M5 findings plus the full RPC transcript and audit verification (below). |
 
+**Re-verification pass (2026-12-23 17:00, HEAD `2d5ed8f`, fixes LBK-18..21):**
+
+| Path | What it is |
+|---|---|
+| `20261223-170000-lbk9-square-10mm/` | Burn job, same outline/envelope: **13/13 ok**, `end_state Idle`, `duration_s 10.291`, no watchdog (LBK-9-F2 fixed). |
+| `20261223-170006-lbk9-abort-240seg/` | Abort job (249 lines), aborted at 25/249: one abort marker + one feed-hold/soft-reset trail line, `lines_ok 25 == lines_done 25`, `errors []` (LBK-9-F3 fixed). Contains the replicate (2nd) abort run on the same job. |
+| `diagnostics/reverify-2d5ed8f/` | `probe_default.json`/`probe_summary.json` (probe ok/healthy, `banner_source soft_reset`, timings, `diff {}`, but empty `version`/`producer` — LBK-9-F5), `abort-run1/` (first abort run's evidence/result), `run_log.json`, `audit-verify.json` (56 records, 28 new seq 29→56), `direct_status.json` (raw `?` after daemon exit), daemon stdout/stderr. |
+
+The re-verification narrative is in [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke re-verification (LBK-9, LBK-18..21)".
+
 Each job folder holds `evidence.log` (every line written to GRBL with its `ok`/error and the
 daemon's end-of-job record), `result.json` (prepare-time fields + runtime outcome), `preview.png`,
 `job.gcode` and `input.svg`. `result.json gcode_sha256` equals the sha256 of the committed
