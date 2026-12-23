@@ -54,6 +54,7 @@ class FakeGrblSerial:
         rapid_feed: float = 1000.0,
         reset_on_open: bool = True,
         banner_on_nudge: bool = True,
+        reset_ok: bool = False,
     ):
         self.banner = banner
         self.producer = producer
@@ -87,6 +88,8 @@ class FakeGrblSerial:
         # opening the port resets the ESP32 (not all boards do: the T1 Pro does not)
         self._reset_pending = reset_on_open
         self._banner_on_nudge = banner_on_nudge
+        # a real GRBL soft reset flushes the sender with a bare `ok` after the banner
+        self.reset_ok = reset_ok
         # planner / modal model (only meaningful when laser_sync models firmware sync)
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
@@ -179,6 +182,8 @@ class FakeGrblSerial:
             self._emit(n)
         if self.banner:
             self._emit(self.banner)
+        if self.reset_ok:
+            self._emit("ok")
         self.state = "Idle"
         self._planner_s = 0.0
         self._planner_at = time.monotonic()

@@ -1101,7 +1101,6 @@ class Daemon:
                     if self._aborted:
                         aborted = True
                         end_state = "Aborted"
-                        ev.write("# abort requested; stream stopped\n")
                         break
                     if self._watchdog_reason:
                         end_state = "Watchdog"
@@ -1143,12 +1142,29 @@ class Daemon:
                         self._current_line = None
                         break
                     except GrblTimeout as e:
+                        if self._aborted:
+                            # aborted while waiting: the abort's soft reset already stopped
+                            # the machine, so do not run a second (watchdog) intervention
+                            ev.write("< abort: no ok for in-flight line after soft reset\n")
+                            aborted = True
+                            end_state = "Aborted"
+                            self._current_line = None
+                            break
                         msg = f"timeout: {e}"
                         errors.append(msg)
                         job.errors = errors
                         ev.write(f"< {msg}\n")
                         self._trigger_watchdog("ok_timeout")
                         end_state = "Watchdog"
+                        self._current_line = None
+                        break
+                    if self._aborted or self._watchdog_reason:
+                        # the ok that satisfied this line arrived after an abort/watchdog
+                        # soft reset, so the line never executed: do not count it as ok
+                        # (lines_ok must never exceed lines_done)
+                        ev.write("< abort/reset before ok; line not counted\n")
+                        aborted = self._aborted
+                        end_state = "Aborted" if aborted else "Watchdog"
                         self._current_line = None
                         break
                     lines_ok += 1
@@ -1161,7 +1177,9 @@ class Daemon:
                 if self._aborted:
                     aborted = True
                     end_state = "Aborted"
+                    # the intervention trail, recorded exactly once (was duplicated)
                     ev.write("# abort requested; stream stopped\n")
+                    ev.write("# abort: feed hold -> soft reset (0x18); beam off; homed cleared\n")
                 if self._watchdog_reason:
                     if end_state == "Idle":
                         end_state = "Watchdog"

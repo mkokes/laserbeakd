@@ -366,3 +366,74 @@ def test_cli_status_reports_stale_daemon_json_cleanly(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "daemon not running" in err and "stale daemon.json" in err
     assert "daemon not reachable" in err
+
+
+# --------------------------------------------------------------------------- #
+# LBK-21: abort evidence trail once + ok/line attribution (no lines_ok > lines_done)
+# --------------------------------------------------------------------------- #
+def _abort_while_line_in_flight(h, wait_lines_done=11):
+    d = h.daemon
+    reader = Session(actor="agent")
+    d.register_session(reader)
+    job = create_job(h.roots, slug="abortjob", input_name="in.svg", input_bytes=b"<svg/>")
+    job.gcode_path.write_text(SQUARE_13, encoding="utf-8")
+    s = Session(actor="agent")
+    d.register_session(s)
+    d.handle(h.admin, "grant_access", {"level": "machine", "session_id": s.id})
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = h.mint("send", {"job_id": job.job_id})
+    d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    deadline = time.time() + 5
+    while time.time() < deadline and d._job.lines_done < wait_lines_done:
+        time.sleep(0.005)
+    assert d._job.lines_done == wait_lines_done and d.state == "streaming"
+    res = d.handle(reader, "abort", {})  # abort is live at read level
+    assert res == {"aborted": True, "was_streaming": True}
+    d.wait_for_job(timeout=5)
+    return d, job
+
+
+def test_abort_does_not_count_the_post_reset_ok_line(tmp_path):
+    # Live shape: the abort's soft reset emits a bare `ok` that arrives while the in-flight
+    # line is waiting. That line must NOT be counted ok (live QA saw lines_ok 27 > 26).
+    h = Harness(tmp_path, fake_kwargs={"laser_sync": True, "reset_ok": True}, stream_timeout=0.3)
+    d, job = _abort_while_line_in_flight(h)
+
+    assert d.state == "idle"
+    assert d._job.state == "aborted" and d._job.end_state == "Aborted"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["state"] == "aborted" and result["end_state"] == "Aborted"
+    assert result["errors"] == []
+    assert result["lines_ok"] == 11 == d._job.lines_done
+    assert result["lines_ok"] <= result["lines_total"]
+
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert ev.count("# abort requested; stream stopped") == 1
+    assert ev.count("# abort: feed hold -> soft reset (0x18); beam off; homed cleared") == 1
+    assert "# watchdog" not in ev, "an abort must not also run the watchdog path"
+    assert "< abort/reset before ok; line not counted" in ev
+    assert ev.rstrip().splitlines()[-1].startswith("# done lines_ok=11 lines_total=13 errors=0")
+    written = b"".join(h.fakes[-1].written)
+    assert b"!" in written and b"\x18" in written
+
+
+def test_abort_without_post_reset_ok_records_trail_once_and_no_watchdog(tmp_path):
+    # Board that does not re-ack after the reset: the in-flight line times out, but the
+    # abort already intervened, so no watchdog fires and the trail is written once.
+    h = Harness(tmp_path, fake_kwargs={"stall_after": 12}, stream_timeout=0.3)
+    d, job = _abort_while_line_in_flight(h)
+
+    assert d.state == "idle"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["state"] == "aborted" and result["end_state"] == "Aborted"
+    assert result["errors"] == []
+    assert result["lines_ok"] == 11 == d._job.lines_done
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert ev.count("# abort requested; stream stopped") == 1
+    assert ev.count("# abort: feed hold -> soft reset (0x18); beam off; homed cleared") == 1
+    assert "# watchdog" not in ev
+    assert "< abort: no ok for in-flight line after soft reset" in ev
+    written = b"".join(h.fakes[-1].written)
+    assert b"!" in written and b"\x18" in written
