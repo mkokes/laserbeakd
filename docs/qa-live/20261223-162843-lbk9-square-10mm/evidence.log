@@ -1,0 +1,28 @@
+# job 20261223-162843-lbk9-square-10mm machine hanboost-t1-pro lines 13
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S150
+ok
+> G0 X22.500 Y32.500
+ok
+> G1 F300
+ok
+> G1 X32.500 Y32.500
+ok
+> G1 X32.500 Y22.500
+ok
+> G1 X22.500 Y22.500
+ok
+> G1 X22.500 Y32.500
+ok
+> M5
+< timeout: no ok for 'M5' within 5.0s
+# watchdog: ok_timeout offending_line=M5
+# watchdog: feed hold -> M5 -> soft reset
+# done lines_ok=11 lines_total=13 errors=1 duration_s=7.63 end_state=Watchdog

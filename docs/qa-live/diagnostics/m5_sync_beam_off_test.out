@@ -1,0 +1,30 @@
+[nudge] ''                           ok in   0.004s  extra=[]
+[home] '$H'                         ok in   3.362s  extra=[]
+[setup] 'G21'                        ok in   0.004s  extra=[]
+[setup] 'G90'                        ok in   0.004s  extra=[]
+[setup] 'M5'                         ok in   0.004s  extra=[]
+[move] 'G0 X0.000 Y0.000'           ok in   0.006s  extra=[]
+[feed] 'G1 F300'                    ok in   0.004s  extra=[]
+[G1 side 1] 'G1 X10.000 Y0.000'          ok in   0.006s  extra=[]
+[G1 side 2] 'G1 X10.000 Y10.000'         ok in   0.006s  extra=[]
+[G1 side 3] 'G1 X0.000 Y10.000'          ok in   0.006s  extra=[]
+[G1 side 4] 'G1 X0.000 Y0.000'           ok in   0.006s  extra=[]
+[TRAILING M5] 'M5'                         ok in   0.004s  extra=[]
+  -> trailing M5 ok latency = 0.004s
+[park] 'G0 X0.000 Y0.000'           ok in   0.006s  extra=[]
+status: ['<Run|MPos:0.047,0.000,0.000|FS:300,0>']
+
+summary (label, line, ok_latency_s):
+  nudge        ''                             0.004
+  home         '$H'                           3.362
+  setup        'G21'                          0.004
+  setup        'G90'                          0.004
+  setup        'M5'                           0.004
+  move         'G0 X0.000 Y0.000'             0.006
+  feed         'G1 F300'                      0.004
+  G1 side 1    'G1 X10.000 Y0.000'            0.006
+  G1 side 2    'G1 X10.000 Y10.000'           0.006
+  G1 side 3    'G1 X0.000 Y10.000'            0.006
+  G1 side 4    'G1 X0.000 Y0.000'             0.006
+  TRAILING M5  'M5'                           0.004
+  park         'G0 X0.000 Y0.000'             0.006

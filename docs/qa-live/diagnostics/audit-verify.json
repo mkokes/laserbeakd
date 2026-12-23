@@ -1,0 +1,319 @@
+{
+  "audit_file": "logs/audit.jsonl",
+  "verified_utc_local": "2026-12-23 (LBK-9 live run)",
+  "verify_audit_chain": {
+    "ok": true,
+    "msg": "ok"
+  },
+  "records": 28,
+  "first_seq": 1,
+  "last_seq": 28,
+  "first_prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "last_hash": "f4af2340db0239dba1a820f9c95ff14747ac32e824431f7cb669d24c219e9e3f",
+  "audit_jsonl_sha256": "dfacd04c4763031abb38c6b261d2f5fcba9247254b136b1ef07358db8e96c88a",
+  "entries": [
+    {
+      "seq": 1,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "read",
+        "session_id": "46a4ab23cc26",
+        "to": "design"
+      }
+    },
+    {
+      "seq": 2,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "design",
+        "session_id": "46a4ab23cc26",
+        "to": "machine"
+      }
+    },
+    {
+      "seq": 3,
+      "actor": "rpc",
+      "action": "attach",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "port": "COM8"
+      }
+    },
+    {
+      "seq": 4,
+      "actor": "rpc",
+      "action": "home",
+      "result": "ok",
+      "token_present": false,
+      "args": {}
+    },
+    {
+      "seq": 5,
+      "actor": "rpc",
+      "action": "prepare_job",
+      "result": {
+        "job_id": "20261223-162843-lbk9-square-10mm"
+      },
+      "token_present": false,
+      "args": {
+        "source": "C:\\Users\\Marty\\AppData\\Local\\hermes\\profiles\\mantis\\cache\\scratch\\lbk9\\lbk9-square-10mm.svg"
+      }
+    },
+    {
+      "seq": 6,
+      "actor": "rpc",
+      "action": "frame",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "job_id": "20261223-162843-lbk9-square-10mm"
+      }
+    },
+    {
+      "seq": 7,
+      "actor": "rpc",
+      "action": "prepare_job",
+      "result": {
+        "job_id": "20261223-162843-lbk9-abort-240seg"
+      },
+      "token_present": false,
+      "args": {
+        "source": "C:\\Users\\Marty\\AppData\\Local\\hermes\\profiles\\mantis\\cache\\scratch\\lbk9\\lbk9-abort-square-240seg.svg"
+      }
+    },
+    {
+      "seq": 8,
+      "actor": "rpc",
+      "action": "frame",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "job_id": "20261223-162843-lbk9-abort-240seg"
+      }
+    },
+    {
+      "seq": 9,
+      "actor": "rpc",
+      "action": "arm_job",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "job_id": "20261223-162843-lbk9-square-10mm"
+      }
+    },
+    {
+      "seq": 10,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "read",
+        "session_id": "b9c13fbf841b",
+        "to": "design"
+      }
+    },
+    {
+      "seq": 11,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "design",
+        "session_id": "b9c13fbf841b",
+        "to": "machine"
+      }
+    },
+    {
+      "seq": 12,
+      "actor": "rpc",
+      "action": "arm_job",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "job_id": "20261223-162843-lbk9-square-10mm"
+      }
+    },
+    {
+      "seq": 13,
+      "actor": "admin",
+      "action": "mint_grant",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "kind": "send",
+        "scope": {
+          "job_id": "20261223-162843-lbk9-square-10mm",
+          "machine_id": "hanboost-t1-pro"
+        },
+        "ttl_s": 300.0
+      }
+    },
+    {
+      "seq": 14,
+      "actor": "rpc",
+      "action": "send",
+      "result": "started",
+      "token_present": true,
+      "args": {
+        "job_id": "20261223-162843-lbk9-square-10mm"
+      }
+    },
+    {
+      "seq": 15,
+      "actor": "watchdog",
+      "action": "intervene",
+      "result": "intervened",
+      "token_present": false,
+      "args": {
+        "line": "M5",
+        "reason": "ok_timeout"
+      }
+    },
+    {
+      "seq": 16,
+      "actor": "rpc",
+      "action": "use_machine",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "machine_id": "hanboost-t1-pro"
+      }
+    },
+    {
+      "seq": 17,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "read",
+        "session_id": "0dd67934ce5c",
+        "to": "design"
+      }
+    },
+    {
+      "seq": 18,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "design",
+        "session_id": "0dd67934ce5c",
+        "to": "machine"
+      }
+    },
+    {
+      "seq": 19,
+      "actor": "rpc",
+      "action": "attach",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "port": "COM8"
+      }
+    },
+    {
+      "seq": 20,
+      "actor": "rpc",
+      "action": "home",
+      "result": "ok",
+      "token_present": false,
+      "args": {}
+    },
+    {
+      "seq": 21,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "read",
+        "session_id": "70ef77fa2ab2",
+        "to": "design"
+      }
+    },
+    {
+      "seq": 22,
+      "actor": "admin",
+      "action": "grant_access",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "from": "design",
+        "session_id": "70ef77fa2ab2",
+        "to": "machine"
+      }
+    },
+    {
+      "seq": 23,
+      "actor": "rpc",
+      "action": "arm_job",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "job_id": "20261223-162843-lbk9-abort-240seg"
+      }
+    },
+    {
+      "seq": 24,
+      "actor": "admin",
+      "action": "mint_grant",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "kind": "send",
+        "scope": {
+          "job_id": "20261223-162843-lbk9-abort-240seg",
+          "machine_id": "hanboost-t1-pro"
+        },
+        "ttl_s": 300.0
+      }
+    },
+    {
+      "seq": 25,
+      "actor": "rpc",
+      "action": "send",
+      "result": "started",
+      "token_present": true,
+      "args": {
+        "job_id": "20261223-162843-lbk9-abort-240seg"
+      }
+    },
+    {
+      "seq": 26,
+      "actor": "rpc",
+      "action": "abort",
+      "result": "ok",
+      "token_present": false,
+      "args": {}
+    },
+    {
+      "seq": 27,
+      "actor": "rpc",
+      "action": "home",
+      "result": "ok",
+      "token_present": false,
+      "args": {}
+    },
+    {
+      "seq": 28,
+      "actor": "daemon",
+      "action": "shutdown",
+      "result": "ok",
+      "token_present": false,
+      "args": {
+        "was_streaming": false
+      }
+    }
+  ]
+}

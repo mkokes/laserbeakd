@@ -1,0 +1,41 @@
+# LBK-9 — Live T1 Pro smoke evidence (2026-12-23)
+
+Durable copy of the artifacts produced by the live-hardware smoke pass of LBK-9 (Mantis) on a
+Hanboost T1 Pro attached on `COM8` (`USB\VID_1A86&PID_7523`). The narrative, per-step verdicts
+and defects are in [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke (LBK-9, live
+hardware)".
+
+| Path | What it is |
+|---|---|
+| `20261223-162843-lbk9-square-10mm/` | Burn job: 10 × 10 mm square **outline**, S150, F300, 1 pass, bbox 22.5–32.5 mm. Ended `Watchdog` (trailing `M5` ok-timeout) — see LBK-9-F2. |
+| `20261223-162843-lbk9-abort-240seg/` | Abort job: the same 10 × 10 mm outline drawn as a 240-segment polygon (249 lines) so the stream was long enough to abort mid-flight (`abort` at 26/249). Ended `Aborted`, `errors []`. |
+| `diagnostics/` | Raw evidence for the two probe/M5 findings plus the full RPC transcript and audit verification (below). |
+
+Each job folder holds `evidence.log` (every line written to GRBL with its `ok`/error and the
+daemon's end-of-job record), `result.json` (prepare-time fields + runtime outcome), `preview.png`,
+`job.gcode` and `input.svg`. `result.json gcode_sha256` equals the sha256 of the committed
+`job.gcode` in both folders.
+
+## diagnostics/
+
+| File | Contents |
+|---|---|
+| `live_run_log.json` | Every RPC response, `get_job` snapshot, `get_status` poll and grant/mint CLI result from the run. |
+| `probe_default.json`, `probe_settle02.json` | `probe` RPC results on COM8 (both `ok=false`, `error="no GRBL banner within timeout"`) — LBK-9-F1. |
+| `raw_serial_probe.out` | Raw pyserial session: open behaviour, blank-line `ok`, `$I`, `$$`, `?`, banner after Ctrl-X, DTR/RTS toggle. Source of the `$I`/`$$` capture. |
+| `settings_diff.json` | Live `$$` (53 numeric settings) diffed against the seeded profile's `grbl_settings` → `{}` (all 9 keys match). |
+| `m5_sync_beam_off_test.out` | Control experiment, beam off (no `M3`, S stays 0): per-line `ok` latency for the same geometry incl. the trailing `M5` (0.004–0.006 s) — isolates LBK-9-F2 to GRBL's laser-mode planner sync. |
+| `audit-verify.json` | `verify_audit_chain` result (`ok`, 28 records seq 1→28), last hash, `audit.jsonl` sha256, per-record action/actor list (tokens omitted). |
+
+## How the run was driven
+
+- Tool: `.venv/Scripts/python.exe -m laserbeakd serve` (loopback RPC, port 55414, admin port 55413).
+- Agent side: `laserbeakd.rpc.DaemonClient` on one persistent connection per phase, so session ids
+  were stable for `laserbeakd grant design|machine --session <id>` and
+  `laserbeakd mint-grant send --job-id <job_id>` (human-only admin channel, run from the CLI).
+- Power cap: `prepare_job` has no S/F override, so the QA-only material preset
+  `config/materials/qa-lowpower.json` (`power_s 150`, `feed_mm_per_min 300`, `passes 1`) was added
+  to the **data root** (`%LOCALAPPDATA%\laserbeakd`) and passed as `material_id`. No production
+  code, machine profile or `$$` setting was changed (`set_profile` was deliberately not called).
+- Not committed: `%LOCALAPPDATA%\laserbeakd\logs\audit.jsonl` itself (contains single-use grant
+  tokens); its verification summary is in `diagnostics/audit-verify.json`.

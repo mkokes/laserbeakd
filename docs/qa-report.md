@@ -17,7 +17,7 @@
 | **1. Code Quality & Test Gates** | **PASSED** | 116 passed, 1 skipped (`test_transport.py:202` requires `LASERBEAKD_PORT`). Ruff: all checks passed. |
 | **2. Daemon E2E on Fake Harness** | **PASSED** | Full loop: detect → probe → status → prepare SVG/PNG → preview → grant → home → frame → send → mid-job get_job → abort → evidence/audit/result verification. |
 | **3. Facades (MCP & HTTP)** | **PASSED** | MCP: 18 tools listed (stdio & in-memory); HTTP: strictly binds 127.0.0.1 (0.0.0.0 & external rejected), `/health` + `/rpc` verified. |
-| **4. Live T1 Pro Smoke** | **BLOCKED (Not Verified)** | Hardware absent: CH340 bridge (`VID 1A86 PID 7523`) disconnected (`Get-PnpDevice` Status Unknown; only Bluetooth COM ports present). |
+| **4. Live T1 Pro Smoke** | **FAILED — 2 defects** | Live on COM8 (2026-12-23, see [Live T1 Pro Smoke](#live-t1-pro-smoke-lbk-9-live-hardware)). Safety gate, frame, mid-stream abort and audit chain verified live. Clean burn **not** achieved: `probe` cannot acquire a banner on a running T1 Pro (**LBK-9-F1**); the trailing `M5` hits the 5 s `stream_timeout` because GRBL laser mode syncs spindle commands with the planner (**LBK-9-F2**, High). |
 | **5. Defects Identified** | **1 BUG FILED** | **LBK-12**: Unhandled `ConnectionResetError` in `DaemonServer` on Windows client disconnect. |
 
 ---
@@ -146,3 +146,93 @@ An end-to-end integration scenario was executed over loopback TCP against a runn
   Client disconnections should be handled cleanly without traceback noise.
 - **Root Cause Hypothesis:**
   In `_Handler.handle()`, `for raw in self.rfile:` raises `ConnectionResetError` on Windows instead of yielding EOF. Wrapping the read loop with `except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError): pass` will cleanly transition to the `finally:` block and notify `client_disconnected(session)`.
+
+---
+
+## Live T1 Pro Smoke (LBK-9, live hardware)
+
+**Date:** 2026-12-23  
+**Tester:** Mantis (Lead QA Engineer)  
+**Branch:** `feat/mvp` (base commit `bff33ef`, seeding worktree)  
+**Hardware:** Hanboost T1 Pro — `USB-SERIAL CH340 (COM8)`, `USB\VID_1A86&PID_7523`, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`, `VER:1.1h.20261006`), 115200 baud, LF  
+**Evidence (committed):** [`docs/qa-live/`](qa-live/) — `20261223-162843-lbk9-square-10mm/`, `20261223-162843-lbk9-abort-240seg/`, `diagnostics/`
+
+This section supersedes the BLOCKED outcome recorded in §4. Preconditions checked live: `Get-PnpDevice` listed `USB-SERIAL CH340 (COM8)` `OK` (only Bluetooth link ports COM3–COM6 besides), no LaserGRBL / LightBurn / `laserbeakd` process was running, and `%LOCALAPPDATA%\laserbeakd` did not exist. A fresh `laserbeakd seed` wrote `hanboost-t1-pro` (55×55 mm, bottom-left origin, `$30=1000`, `$32=1`, `$22=1`, settle 1.5 s, VID/PID 1A86:7523) and `wood`; all nine seeded `grbl_settings` keys matched the machine's `$$` (see step 3).
+
+**Test job:** 10 × 10 mm square **outline** (SVG vector), S150 (15 % of `$30=1000`), F300, **1 pass**, centred → `bbox x 22.5–32.5, y 22.5–32.5`. `prepare_job` exposes no power/feed override, so the cap was applied with a QA-only material preset in the **data root** (`config/materials/qa-lowpower.json`: `power_s 150`, `feed_mm_per_min 300`, `passes 1`) referenced by `material_id`; no repo production code, machine profile or `$$` value was modified. A second job on the same 10 × 10 box (same S/F/pass, 240-segment polygon) existed only so the aborter had a stream long enough to interrupt.
+
+### Step-by-step results
+
+| # | Step | Result | Captured evidence |
+|---|---|---|---|
+| 1 | `devices` — enumeration + profile match | **PASS** | COM8 → `vid 1A86`, `pid 7523`, `description USB-SERIAL CH340 (COM8)`, `hwid USB VID:PID=1A86:7523 SER= LOCATION=1-7.2`, `machine_ids ["hanboost-t1-pro"]`, `ambiguous false`; COM3–COM6 (Bluetooth) `machine_ids []`. |
+| 2 | Daemon up; initial `get_status` | **PASS** | `daemon.json` → `{"host":"127.0.0.1","port":55414,"pid":18012,"admin_port":55413}`; `state idle`, `machine_id hanboost-t1-pro`, `attached false`, `homed false`, `session_level read`. Daemon stderr empty. |
+| 3 | `probe` on COM8 (banner, `$I`, `$$` diff vs profile) | **FAIL** (LIVE-1) | `probe(port="COM8", baud=115200)` → `ok=false`, `healthy=false`, `error="no GRBL banner within timeout"`, `boot_noise=["ok"]`, `settings={}`; retry `settle=0.2, timeout=5.0` identical. Banner/`$I`/`$$` captured out-of-band over raw serial (Ctrl-X reset): banner `Grbl 1.1h ['$' for help]`; `[PRODUCER:THMG LS WIFI V1.1]`, `[VER:1.1h.20261006:]`, `[OPT:VPH,63,512]`; `$$` = 53 numeric settings, **diff vs profile `grbl_settings` = `{}`** (30=1000, 32=1, 110=111=1000, 130=131=55, 21=1, 22=1, 23=3; $20=0 → `soft_limits_enforced=false`). `?` → `Idle, MPos 0.000,0.000,0.000, FS 0,0, WCO 0.000,0.000,0.000`. |
+| 4 | `attach` + `home` (`$H`) | **PASS** | `attach(port="COM8")` → `{port COM8, baud 115200, attached true}` in 1.61 s; `home` → `{homed true}` in 1.78 s (3.36–3.73 s on later calls); `get_status` → `Idle`, `MPos 0,0,0`, `FS 0,0`, `homed true`; no alarm. |
+| 5 | `prepare_job` + `preview` (10 × 10 mm square) | **PASS** | job `20261223-162843-lbk9-square-10mm`: `mode vector`, `power_s 150`, `feed_mm_per_min 300`, `passes 1`, `size_mm [10,10]`, `bbox {22.5, 22.5, 32.5, 32.5}`, `line_count 13`, `est_time_s 15.91`, preflight `0 issues`, `inside_bed true`, verdict `inside bed`; `preview.png` 472×472. Second job `20261223-162843-lbk9-abort-240seg`: same bbox/S/F/pass, `line_count 249`, `0 issues`, `inside bed`. |
+| 6a | `frame` (beam-off `G0` trace) | **PASS** | 9 lines returned, 6 of them `G0`: `X22.5 Y22.5 → X32.5 Y22.5 → X32.5 Y32.5 → X22.5 Y32.5 → X22.5 Y22.5 → X0 Y0`; `laser_on false`; machine observed `Run` (`mpos 0.056 → 0.638`, `FS 1414,0`), then back to `Idle` at `(0,0)` with `FS 0,0`. Traced bounds = **x 22.5–32.5, y 22.5–32.5** = inside the 0.5–54.5 usable bed. Frame repeated for the abort job (9 lines, `laser_on false`). |
+| 6b | mint send grant + `send` (burn) | **FAIL** (LIVE-2) | `send` → `{started true, lines_total 13}`. 11 of 13 lines `ok` (3 at 23 ms, 6 at 43 ms, a ≈2.2 s hold on `G1 F300`, then 7–11); trailing `M5` got **no `ok` for 5.0 s** → `timeout: no ok for 'M5' within 5.0s` (first seen t=7.506 s) → `# watchdog: ok_timeout offending_line=M5`, `# watchdog: feed hold -> M5 -> soft reset`. `result.json`: `lines_ok 11`, `lines_total 13`, `errors ["timeout: no ok for 'M5' within 5.0s"]`, `duration_s 7.629`, `end_state Watchdog`, `state error`. Daemon `state error`, `homed false`; machine `Idle`, `FS 0,0`. Burn stopped ≈5.1 s into the 8 s perimeter (top + right edges complete, ≈55 % of the bottom edge, ≈64 % of the 40 mm outline — estimated from the timings). |
+| 7 | mid-job `get_job` + live `abort` (second job) | **PASS** | Burn job `get_job` mid-stream: `state streaming`, `lines_done 6/13` (46.2 %) at t=0.064 s … `11/13` (84.6 %) at 7.49 s. Abort job (249 lines): `abort` at t=2.334 s with `lines_done 26/249` → `{aborted true, was_streaming true}`; job settled immediately: `state aborted`, `lines_ok 27`, `errors []`, `duration_s 2.284`, `end_state Aborted`. Machine right after: `Alarm`, `MPos 22.83, 32.496`, `FS 0,150`; 0.5 s later `Idle`, `FS 0,0`; `homed false` (soft reset); re-home 3.73 s → `Idle` at `(0,0)`, `homed true`. |
+| 8 | artifacts + hash-chained audit | **PASS** | `evidence.log`, `result.json`, `preview.png`, `job.gcode` (+ `input.svg`) committed for both jobs; committed `job.gcode` sha256 = `0426ac39…f2298` (burn) and `d563ba5e…ed8ac` (abort) = `result.json gcode_sha256`. `verify_audit_chain(logs/audit.jsonl)` → `(True, "ok")`, 28 records, seq 1→28 (genesis → `f4af2340db0239db…`): `grant_access` 8, `attach` 2, `home` 3, `prepare_job` 2, `frame` 2, `arm_job` 3, `mint_grant` 2, `send` 2, `intervene` 1 (watchdog, line `M5`, reason `ok_timeout`), `use_machine` 1, `abort` 1, `shutdown` 1. No denied/expired entries. Daemon stderr empty — no traceback, no LBK-12 reproduction. |
+| 9 | end state Idle / beam off | **PASS** | `get_status` → `state idle`, `attached true`, `homed true`, `Idle`, `MPos 0.000,0.000,0.000`, `FS 0,0` (spindle 0). `shutdown` RPC → `{"ok": true, "was_streaming": false}` (see LIVE-4); process stopped; port free. |
+
+**Overall: FAILED — safety gate is sound, clean burn is not.** The safety gate did exactly what it promises on real hardware: the envelope clamp/preview were green, the frame was beam-off only, the watchdog stopped the beam the moment the `M5` ack was late (`feed hold → M5 → soft reset`), and a live mid-stream `abort` stopped a 249-line job within one round-trip with the beam off and position reference cleared. But two defects block a clean live burn: `probe` cannot see a running board (LIVE-1), and a normal 4-sided outline trips the 5 s per-line timeout at the trailing `M5` (LIVE-2, High), so the job ends `Watchdog`/`error` with an incomplete outline.
+
+### Findings (live run, report-only — not ticketed in Jira)
+
+#### **LBK-9-F1**: `probe` cannot acquire a banner on a running T1 Pro (`ok=false`, `healthy=false`)
+- **Severity:** Medium — breaks the documented detect → probe → attach pre-flight. `attach`/`home` do not depend on the probe, so the run continued.
+- **Component:** `src/laserbeakd/transport.py` `probe()` (banner acquisition); profile `transport.reset_on_open` / `settle_s`.
+- **Reproduction:**
+  1. T1 Pro powered and idle on COM8; no process holds the port.
+  2. `probe` RPC with `{"port": "COM8", "baud": 115200}` (defaults settle 1.5 s, timeout 2.0 s).
+  3. Repeat with `{"port": "COM8", "baud": 115200, "settle": 0.2, "timeout": 5.0}`.
+- **Observed:** both return `{"ok": false, "healthy": false, "banner": "", "producer": "", "settings": {}, "error": "no GRBL banner within timeout", "boot_noise": ["ok"]}` (`diagnostics/probe_default.json`, `probe_settle02.json`); `$I`/`$$`/`?` are never attempted. The controller is alive and answers a bare LF with `ok`, `$I` with the producer/version strings, `$$` with 53 settings and `?` with `Idle` (`diagnostics/raw_serial_probe.out`).
+- **Expected:** `probe` reports the live controller healthy (banner/version/producer + settings), or triggers a reset itself.
+- **Root-cause hypothesis:** `probe()` drains `settle` seconds and then waits for a banner on the assumption that "opening the port toggles DTR/RTS and resets an ESP32". With pyserial's default line state (DTR=True, RTS=True) this board does **not** reset on open — a raw 3 s read after open returned nothing; the banner only appears after a reset (Ctrl-X → `Grbl 1.1h ['$' for help]`, or a DTR toggle, ≈1 s later followed by boot `[MSG:…]` lines). So the banner is never seen: (a) no reset happens on open, and (b) if one did, the banner would arrive inside the `settle` drain window (1.5 s) and be appended to `boot_noise` instead of matching, and the blank-line nudge afterwards cannot re-trigger a banner. Both directions fail on this hardware. Fix direction: elicit the banner deterministically (Ctrl-X 0x18 or a DTR toggle, after draining), or accept a live controller that answers `$I`/`?` without a banner.
+
+#### **LBK-9-F2**: trailing `M5` ok-timeout aborts healthy jobs — GRBL laser-mode planner sync vs fixed 5 s `stream_timeout`
+- **Severity:** High — any job whose still-buffered motion when the final `M5` is written lasts > 5 s is aborted near its end: beam stopped by the watchdog mid-outline, job recorded `error`/`Watchdog`.
+- **Component:** `src/laserbeakd/daemon.py` `_stream_worker` + `stream_timeout` (5.0 s), `transport.GrblStreamer.send_line`.
+- **Reproduction:** run the job of this report (`20261223-162843-lbk9-square-10mm`: 13 executable lines, S150, F300, 1 pass, bbox 22.5–32.5) → `arm_job` → `frame` → `mint-grant send` → `send` → poll `get_job`.
+- **Observed:** lines 1–11 `ok`; line 12 `M5` → `timeout: no ok for 'M5' within 5.0s`; `# watchdog: ok_timeout offending_line=M5`; `# watchdog: feed hold -> M5 -> soft reset`; `result.json` `lines_ok 11/13`, `duration_s 7.629`, `end_state Watchdog`, `state error`; `homed false` afterwards (soft reset). Same failing shape in the abort job's prefix: 6 lines acked at 43 ms, then a ≈2.2 s hold on `G1 F300` before lines 7+ flowed.
+- **Expected:** `M5` acknowledged, `lines_ok 13/13`, `end_state Idle`.
+- **Root cause (confirmed in GRBL 1.1h source):** in laser mode (`$32=1`) GRBL syncs spindle commands with the planner, so the `ok` for those lines is withheld until the planner is empty:
+  - `gcode.c` `[7. Spindle control]`: `if (gc_state.modal.spindle != gc_block.modal.spindle) { … // NOTE: All spindle state changes are synced, even in laser mode. … spindle_sync(…); }` → the `M5`.
+  - `gcode.c` `[4. Set spindle speed]`: `(gc_state.spindle_speed != s) || GC_PARSER_LASER_FORCE_SYNC` → `spindle_sync()` — "M3 constant power laser requires planner syncs to update the laser when changing between a G1/2/3 motion mode state and vice versa when there is no motion in the line": that is line 7 `G1 F300` (no axis words, G1 mode, M3 active) right after the `G0` rapid → the ≈2.2 s hold at `lines_done 6`.
+  - `spindle_control.c`: `void spindle_sync(…) { … protocol_buffer_synchronize(); // Empty planner buffer to ensure spindle is set when programmed. … }`.
+  
+  When the `M5` is written, the four 10 mm sides (4 × 2 s at F300) are still queued, so the `ok` cannot arrive before ≈10.5 s — ≈8 s after the `M5`, past the daemon's flat 5.0 s per-line timeout. The daemon's single-outstanding-`ok` streamer runs ahead of the machine and treats GRBL's legitimate ack latency as a stall. Control experiment (`diagnostics/m5_sync_beam_off_test.out`): the same geometry with the beam off (no `M3`, S stays 0) → every line **including `M5`** acks in 0.004–0.006 s while the machine is still `Run`; the hold is the laser-mode sync, not serial latency. The 240-segment abort job (0.167 mm blocks, ~0.5 s buffered) never approaches 5 s, which is why it streamed cleanly.
+- **Fix direction:** derive the ack timeout for laser-mode sync lines (`M3`/`M4`/`M5` and the force-sync case) from the remaining buffered motion (track queued motion time, or poll `?` until `FS` shows the planner drained before expiring the timeout) instead of a flat 5 s.
+
+#### **LBK-9-F3**: aborted-job evidence — duplicate marker, no feed-hold/M5/reset trail, `lines_ok` +1
+- **Severity:** Low (traceability only; the abort itself behaved correctly).
+- **Component:** `daemon._stream_worker` abort handling → `evidence.log`.
+- **Observed** (`20261223-162843-lbk9-abort-240seg`): tail is `… > G1 X25.833 Y32.500 / ok / # abort requested; stream stopped / # abort requested; stream stopped / # done lines_ok=27 lines_total=249 errors=0 duration_s=2.28 end_state=Aborted`. The marker is written twice (loop break and post-loop check). Unlike the watchdog path there is no `feed hold -> M5 -> soft reset` record, although `rpc_abort` → `GrblStreamer.abort()` did issue `!` then `0x18`; machine-side proof is indirect (`homed false`, `Alarm`→`Idle`, spindle 150→0, stopped at `mpos 22.83, 32.496` = 0.33 mm into the top edge). `lines_ok 27` vs `lines_done 26` at the moment `abort` returned: the in-flight line's `ok` was satisfied by the post-soft-reset `ok`, so one line that never executed is counted ok.
+- **Expected:** one marker, the realtime abort sequence recorded (matching the watchdog path), and the post-reset `ok` not attributed to the aborted line.
+
+#### **LBK-9-F4**: `shutdown` does not stop the daemon; a terminated daemon leaves a stale `daemon.json`
+- **Severity:** Low.
+- **Observed:** `shutdown` RPC → `{"ok": true, "was_streaming": false}`: the port is released and a `shutdown` audit record is written, but the `serve` process keeps answering — `get_status` afterwards still returns `state idle`, `attached false`, `port null` (`_closed` is set in `Daemon.shutdown()` and never read anywhere), and the daemon would accept `attach`/`send` again. When the process is then terminated, `daemon.json` is left behind (unlinked only in `DaemonServer.stop()`, which runs from the `serve` signal handler), so `laserbeakd status` points at a dead port until the next `serve` overwrites it. Removed manually after the run.
+
+#### Observations (not defects)
+- `get_status` returns `wpos: null` on the T1 Pro: the controller reports `MPos` + `WCO` (`$10=1`); consumers must read `mpos` (WCO is `0.000,0.000,0.000`).
+- `frame` acks its 9 lines in 0.05 s and the machine keeps tracing for ~4–5 s (`get_status` right after showed `Run`, `mpos 0.056 → 0.638`). `send` is not gated on the machine being `Idle`, so a job sent immediately after `frame` is buffered behind the trace; harmless (all beam-off) but worth documenting for callers.
+- `probe` opens the port directly; the daemon holds it exclusively once attached, so the probe must run before `attach`.
+
+### Not verified in this run (deliberate)
+- `set_profile` live write — skipped by design so `$$` was never changed by the daemon; `$$` was read-only inspected and matched the profile on all 9 keys.
+- Raster (dither / threshold / vectorize) preparation, multi-pass jobs and `$X` alarm-unlock on live hardware.
+
+### Evidence committed under `docs/qa-live/`
+
+| Path | Contents |
+|---|---|
+| `20261223-162843-lbk9-square-10mm/` | `evidence.log` (13 lines, 11 `ok`, M5 timeout, watchdog lines), `result.json` (`end_state Watchdog`, `lines_ok 11`), `preview.png`, `job.gcode`, `input.svg` |
+| `20261223-162843-lbk9-abort-240seg/` | `evidence.log` (249 lines, 27 `ok`, abort markers, `end_state Aborted`), `result.json` (`end_state Aborted`, `errors []`), `preview.png`, `job.gcode`, `input.svg` |
+| `diagnostics/probe_default.json`, `probe_settle02.json` | failing `probe` results (LIVE-1) |
+| `diagnostics/raw_serial_probe.out` | raw serial: open behaviour, blank-line `ok`, `$I`, `$$`, `?`, Ctrl-X banner, DTR toggle |
+| `diagnostics/settings_diff.json` | live `$$` (53 numeric settings) vs profile `grbl_settings` → `diff {}` |
+| `diagnostics/m5_sync_beam_off_test.out` | beam-off control experiment: per-line `ok` latency incl. `M5` (0.004–0.006 s) |
+| `diagnostics/live_run_log.json` | every RPC response, job snapshot, status poll and audit summary from this run |
+| `diagnostics/audit-verify.json` | `verify_audit_chain` result, 28 audit records, last hash, `audit.jsonl` sha256 |

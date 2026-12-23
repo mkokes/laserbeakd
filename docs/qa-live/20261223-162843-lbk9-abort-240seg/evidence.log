@@ -1,0 +1,58 @@
+# job 20261223-162843-lbk9-abort-240seg machine hanboost-t1-pro lines 249
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S150
+ok
+> G0 X22.500 Y32.500
+ok
+> G1 F300
+ok
+> G1 X22.667 Y32.500
+ok
+> G1 X22.833 Y32.500
+ok
+> G1 X23.000 Y32.500
+ok
+> G1 X23.167 Y32.500
+ok
+> G1 X23.333 Y32.500
+ok
+> G1 X23.500 Y32.500
+ok
+> G1 X23.667 Y32.500
+ok
+> G1 X23.833 Y32.500
+ok
+> G1 X24.000 Y32.500
+ok
+> G1 X24.167 Y32.500
+ok
+> G1 X24.333 Y32.500
+ok
+> G1 X24.500 Y32.500
+ok
+> G1 X24.667 Y32.500
+ok
+> G1 X24.833 Y32.500
+ok
+> G1 X25.000 Y32.500
+ok
+> G1 X25.167 Y32.500
+ok
+> G1 X25.333 Y32.500
+ok
+> G1 X25.500 Y32.500
+ok
+> G1 X25.667 Y32.500
+ok
+> G1 X25.833 Y32.500
+ok
+# abort requested; stream stopped
+# abort requested; stream stopped
+# done lines_ok=27 lines_total=249 errors=0 duration_s=2.28 end_state=Aborted

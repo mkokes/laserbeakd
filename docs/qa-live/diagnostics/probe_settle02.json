@@ -1,0 +1,17 @@
+{
+  "port": "COM8",
+  "banner": "",
+  "version": "",
+  "producer": "",
+  "options": "",
+  "info": {},
+  "settings": {},
+  "status_raw": "",
+  "status": {},
+  "boot_noise": [
+    "ok"
+  ],
+  "healthy": false,
+  "ok": false,
+  "error": "no GRBL banner within timeout"
+}
