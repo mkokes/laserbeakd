@@ -36,6 +36,18 @@ class GrblDeviceError(GrblError):
     """The controller answered error:N / ALARM:N."""
 
 
+class GrblWaitAbort(GrblError):
+    """A watchdog rule tripped while waiting for the ok of a planner-synced line.
+
+    `reason` is the same reason string the between-line watchdog uses (`laser_on_no_motion`),
+    so the caller runs the identical intervention (feed hold -> M5 -> soft reset).
+    """
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
 @dataclass
 class ProbeResult:
     port: str
@@ -497,6 +509,7 @@ class GrblStreamer:
         max_queued_motion_s: float = 60.0,
         sync_margin_s: float = 1.0,
         abort_grace_s: float = 1.5,
+        sync_poll_s: float = 0.25,
     ):
         self.conn = conn
         self.timeout = timeout
@@ -505,6 +518,9 @@ class GrblStreamer:
         self.messages: list[str] = []
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
+        # LBK-27: how often the extended (motion-aware) ok-wait polls `?` to keep the
+        # beam-on/no-motion rule alive while it waits for a planner-synced `ok`
+        self.sync_poll_s = float(sync_poll_s)
         self.motion: MotionModel | None = (
             MotionModel(
                 rapid_feed_mm_per_min=rapid_feed_mm_per_min,
@@ -524,13 +540,29 @@ class GrblStreamer:
     def _read_line(self) -> str:
         return _read_line(self.conn)
 
-    def send_line(self, line: str, *, allow_sync_wait: bool = True) -> dict[str, Any]:
+    def send_line(
+        self,
+        line: str,
+        *,
+        allow_sync_wait: bool = True,
+        status_observer: Callable[[dict[str, Any]], str | None] | None = None,
+    ) -> dict[str, Any]:
         """Send one line and wait for ok/error/ALARM. Raises GrblDeviceError/GrblTimeout.
 
         The ok-wait is motion-aware: a laser-mode planner-synced line (`M3`/`M4`/`M5`,
         S change, G0<->G1 switch with the beam on) is acknowledged only once the planner
         has drained, so its wait adds the estimated queued motion time to the base
         timeout. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
+
+        LBK-27: during the extended wait the streamer polls `?` every `sync_poll_s` and
+        parses the `<...>` reports interleaved with the still-withheld `ok`. This loop is
+        the only reader of the port for the whole call, so the poll cannot race the `ok`
+        reader. Every status sample goes to `status_observer` (the daemon's beam-on /
+        no-motion rule): a non-empty return raises `GrblWaitAbort(reason)` immediately
+        instead of waiting out the ok-timeout. While the controller reports the head
+        actually moving (position change between two samples) the deadline is extended,
+        so a legitimate slow job can outlast the queued-motion budget (LBK-28); an abort
+        clamp or a silent/stationary board never extends it.
         """
         line = line.strip()
         if not line:
@@ -544,12 +576,26 @@ class GrblStreamer:
         deadline = time.monotonic() + self.timeout + extra
         abort_gen = self._abort_generation
         messages: list[str] = []
+        # Poll `?` only inside an extended (motion-aware) wait and only when the caller
+        # gave us an observer: flat waits and safety interventions never poll.
+        poll_s = self.sync_poll_s if (status_observer is not None and extra > 0.0) else 0.0
+        next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
+        prev_pos: tuple[float, ...] | None = None
+        clamped = False
         while time.monotonic() < deadline:
             if self._abort_generation != abort_gen and self._abort_at is not None:
                 # an abort soft-reset lands while we wait: only allow a short grace for
                 # the reset's own `ok`, then give the caller a bounded timeout
                 deadline = min(deadline, self._abort_at + self.abort_grace_s)
                 abort_gen = self._abort_generation
+                clamped = True
+                next_poll = None
+            if next_poll is not None and time.monotonic() >= next_poll:
+                next_poll = time.monotonic() + poll_s
+                try:
+                    self._write(b"?")
+                except OSError:
+                    next_poll = None
             ln = self._read_line()
             if not ln:
                 time.sleep(0.005)
@@ -562,7 +608,18 @@ class GrblStreamer:
             if kind == "alarm":
                 raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
             if kind == "status":
-                self.last_status = parse_status(ln)
+                st = parse_status(ln)
+                self.last_status = st
+                pos = tuple(st.get("wpos") or st.get("mpos") or ())
+                if prev_pos is not None and pos != prev_pos and not clamped and poll_s > 0.0:
+                    # positive evidence of motion: the planner is really executing, so a
+                    # legitimate slow move may take longer than the queued-motion budget
+                    deadline = max(deadline, time.monotonic() + self.timeout + self.sync_margin_s)
+                prev_pos = pos
+                if status_observer is not None:
+                    reason = status_observer(st)
+                    if reason:
+                        raise GrblWaitAbort(reason)
                 continue
             if kind == "info":
                 self.messages.append(ln)

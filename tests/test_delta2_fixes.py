@@ -4,6 +4,7 @@ Each section maps to one ticket; everything runs on the fake serial harness (no 
 """
 
 import json
+import time
 
 import pytest
 
@@ -17,7 +18,12 @@ from laserbeakd.jobs import create_job
 from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile, ValidationError
 from laserbeakd.store import T1_PRO_DICT, ProfileStore
-from laserbeakd.transport import MAX_QUEUED_MOTION_S, MotionModel
+from laserbeakd.transport import (
+    MAX_QUEUED_MOTION_S,
+    GrblStreamer,
+    GrblTimeout,
+    MotionModel,
+)
 
 SQUARE_13 = (
     "G21\n"
@@ -165,3 +171,130 @@ def test_min_feed_floor_accepts_sane_values():
     # a min_feed above feed_max is rejected (it would make the budget degenerate)
     with pytest.raises(ValidationError):
         MachineProfile.from_dict(_big_profile(min_feed_mm_per_min=5000))
+
+
+# --------------------------------------------------------------------------- #
+# LBK-27: beam-on/no-motion watchdog is blind during the motion-aware ok-wait
+# --------------------------------------------------------------------------- #
+class MovingFake(FakeGrblSerial):
+    """Fake whose reported WPos advances while it is 'running' (a head in motion)."""
+
+    def __init__(self, *, advance_mm_per_s: float = 0.5, **kw):
+        self._adv_at = time.monotonic()
+        self._adv_pos = 0.0
+        self._advance = advance_mm_per_s
+        super().__init__(**kw)
+
+    def _status_line(self) -> str:
+        base = super()._status_line()
+        if self.state != "Run":
+            return base
+        now = time.monotonic()
+        self._adv_pos += max(0.0, now - self._adv_at) * self._advance
+        self._adv_at = now
+        return base.replace("WPos:0.000,0.000,0.000", f"WPos:{self._adv_pos:.3f},0.000,0.000")
+
+
+# S>0 with a near-zero feed on a parked head: the trailing M5's ok is withheld by the
+# planner model, so the daemon waits inside send_line with the beam logically on.
+CRAFTED_PARK = (
+    "G21\n"
+    "G90\n"
+    "M5\n"
+    "G0 X1.000 Y1.000\n"
+    "M3 S400\n"
+    "G1 F0.5\n"  # queue a bed-crossing move at a near-zero feed
+    "G1 X10.000 Y10.000\n"
+    "M5\n"  # planner-synced: its ok is withheld for the (huge) queued motion
+)
+
+
+def test_in_wait_watchdog_fires_on_beam_on_no_motion_before_ok_timeout(tmp_path):
+    h = Harness(
+        tmp_path,
+        fake_kwargs={"laser_sync": True, "run_spindle": 400, "run_feed": 0},
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    # the ok-timeout for the trailing M5 is stream_timeout + 22 s budget + 1 s margin
+    assert elapsed < 3.0, f"in-wait watchdog took {elapsed:.2f}s (ok-timeout is ~23 s)"
+    assert d.state == "error"
+    result = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
+    assert result["lines_ok"] == 7 and result["lines_total"] == 8  # trailing M5 in flight
+    assert "# watchdog: feed hold -> M5 -> soft reset" in ev
+    assert "ok_timeout" not in ev, "the intervention must happen inside the sync wait"
+    written = _written(h)
+    assert b"!" in written, "feed hold not sent"
+    assert b"\x18" in written, "soft reset not sent"
+    assert b"?" in written, "the in-wait poll never asked the controller for status"
+    assert d._homed is False, "soft reset from the in-wait watchdog must clear homed"
+
+
+def test_in_wait_watchdog_does_not_trip_a_legitimate_slow_move(tmp_path):
+    # F60, head really moving (advancing WPos), beam on: the trailing M5 ok is withheld
+    # for ~2 s of queued motion. The in-wait poll must see motion and keep waiting.
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X0.000 Y0.000\n"
+        "M3 S150\n"
+        "G0 X1.000 Y1.000\n"
+        "G1 F60\n"
+        "G1 X3.000 Y1.000\n"
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=MovingFake,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60},
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=gcode)
+    d.wait_for_job(timeout=15)
+
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 9
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+    written = _written(h)
+    assert written.count(b"?") >= 3, "expected in-wait status polls during the sync wait"
+    assert b"!" not in written and b"\x18" not in written
+
+
+def test_flat_waits_and_safety_m5_never_poll():
+    # allow_sync_wait=False (the watchdog safety M5) keeps the flat timeout: no `?`, no
+    # observer calls, even with a huge motion backlog and a silent board.
+    conn = FakeGrblSerial(boot_noise=[], laser_sync=True, stall_after=0)
+    s = GrblStreamer(conn, timeout=0.2, sync_poll_s=0.01)
+    conn.reset_input_buffer()
+    s.motion.backlog_s = 15.0
+    seen: list[dict] = []
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s.send_line("M5", allow_sync_wait=False, status_observer=lambda st: seen.append(st))
+    assert time.monotonic() - t0 < 0.8
+    assert seen == []
+    assert b"?" not in b"".join(conn.written)
+
+    # and without an observer the extended wait stays poll-free too
+    conn2 = FakeGrblSerial(boot_noise=[], laser_sync=True)
+    s2 = GrblStreamer(conn2, timeout=0.3, max_queued_motion_s=1.0, sync_poll_s=0.01)
+    conn2.reset_input_buffer()
+    s2.motion.note("G1 F300")
+    s2.motion.note("G1 X10 Y0")
+    s2.send_line("M5")
+    assert b"?" not in b"".join(conn2.written)

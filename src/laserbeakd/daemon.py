@@ -30,6 +30,7 @@ from laserbeakd.transport import (
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
+    GrblWaitAbort,
     probe,
 )
 
@@ -468,6 +469,9 @@ class Daemon:
             # cap the queued-motion estimate at a full bed traversal at the profile's
             # minimum feed (absolute ceiling applied inside: LBK-26)
             max_queued_motion_s=queued_motion_budget_s(profile),
+            # in-wait `?` cadence for the beam-on/no-motion rule (LBK-27); kept well
+            # inside the extension window (stream_timeout + sync_margin_s)
+            sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
         )
         self._port = port
         self._homed = False
@@ -1065,6 +1069,28 @@ class Daemon:
             except Exception:
                 pass
 
+    def _note_watchdog_status(
+        self, st: dict, state: dict, now: float | None = None
+    ) -> tuple[str | None, bool]:
+        """Apply the beam-on / no-motion rule to one controller status sample.
+
+        Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
+        means the same thing whether the daemon is between lines or waiting for a
+        planner-synced `ok`. Returns (reason, moved): `moved` is True only when an
+        existing position sample changed (positive evidence the head is advancing).
+        """
+        now = time.monotonic() if now is None else now
+        pos = tuple(st.get("wpos") or st.get("mpos") or ())
+        baseline = state.get("last_pos") is None
+        moved = (not baseline) and pos != state["last_pos"]
+        if baseline or moved:
+            state["last_pos"] = pos
+            state["last_motion_at"] = now
+        laser_on = bool(st.get("spindle"))
+        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
+            return "laser_on_no_motion", moved
+        return None, moved
+
     def _watchdog_poll(
         self,
         streamer: GrblStreamer,
@@ -1080,15 +1106,23 @@ class Daemon:
         if not st:
             return None
         self._last_machine_status = st
-        pos = tuple(st.get("wpos") or st.get("mpos") or [])
-        if pos != state.get("last_pos"):
-            state["last_pos"] = pos
-            state["last_motion_at"] = now
-            return None
-        laser_on = bool(st.get("spindle"))
-        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
-            return "laser_on_no_motion"
-        return None
+        reason, _moved = self._note_watchdog_status(st, state, now)
+        return reason
+
+    def _make_wait_observer(self, wd_state: dict) -> Callable[[dict[str, Any]], str | None]:
+        """Status observer handed to send_line's extended ok-wait (LBK-27).
+
+        Runs on the stream worker thread inside send_line's read loop — the worker owns
+        the serial reader for the whole call, so the in-wait `?` poll cannot race the
+        `ok` reader (no other thread ever polls while a job is running).
+        """
+
+        def observe(st: dict[str, Any]) -> str | None:
+            self._last_machine_status = st
+            reason, _moved = self._note_watchdog_status(st, wd_state)
+            return reason
+
+        return observe
 
     def _stream_worker(
         self,
@@ -1107,6 +1141,7 @@ class Daemon:
         end_state = "Idle"
         aborted = False
         wd_state: dict = {"last_pos": None, "last_motion_at": time.monotonic(), "last_poll": 0.0}
+        wait_observer = self._make_wait_observer(wd_state)
         try:
             with folder.evidence_path.open("w", encoding="utf-8") as ev:
                 ev.write(f"# job {job.job_id} machine {machine_id} lines {len(lines)}\n")
@@ -1143,7 +1178,14 @@ class Daemon:
                     self._current_line = line
                     try:
                         with self._serial_lock:
-                            streamer.send_line(line)
+                            streamer.send_line(line, status_observer=wait_observer)
+                    except GrblWaitAbort as e:
+                        # LBK-27: the beam-on/no-motion rule tripped inside the extended
+                        # ok-wait — same intervention as the between-line watchdog
+                        self._trigger_watchdog(e.reason)
+                        end_state = "Watchdog"
+                        self._current_line = None
+                        break
                     except GrblDeviceError as e:
                         msg = str(e)
                         errors.append(msg)
