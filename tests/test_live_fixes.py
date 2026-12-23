@@ -1,15 +1,21 @@
 """Regression tests for the defects found by the live T1 Pro smoke QA (LBK-18/19/20/21)."""
 
 import json
+import os
+import socket
+import subprocess
+import sys
 import time
 
 import pytest
 
-from laserbeakd.daemon import Daemon, Session
+from laserbeakd import cli
+from laserbeakd.daemon import ERR_STATE, Daemon, RpcError, Session
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.jobs import create_job
 from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile
+from laserbeakd.rpc import DaemonClient
 from laserbeakd.store import T1_PRO_DICT, ProfileStore
 from laserbeakd.transport import GrblStreamer, GrblTimeout, MotionModel, probe
 
@@ -275,3 +281,88 @@ def test_t1_pro_profile_reset_on_open_is_false(tmp_path):
     from laserbeakd.profiles import Transport
 
     assert Transport.from_dict({"type": "serial", "baud": 115200}).reset_on_open is True
+
+
+# --------------------------------------------------------------------------- #
+# LBK-20: shutdown lifecycle — serve loop stops, daemon.json removed, clean CLI
+# --------------------------------------------------------------------------- #
+def test_shutdown_closes_daemon_and_refuses_further_ops(tmp_path):
+    h = Harness(tmp_path)
+    d = h.daemon
+    s = Session(actor="agent")
+    d.register_session(s)
+    d.handle(h.admin, "grant_access", {"level": "machine", "session_id": s.id})
+    d.handle(s, "attach", {"port": "FAKE0"})
+    assert d.closed is False and not d.shutdown_event.is_set()
+
+    res = d.handle(s, "shutdown", {})
+    assert res == {"ok": True, "was_streaming": False}
+    assert d.closed is True and d.shutdown_event.is_set()
+    assert d._streamer is None and d.state == "idle"
+
+    # a closed daemon refuses everything except abort and an idempotent shutdown
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "attach", {"port": "FAKE0"})
+    assert exc.value.code == ERR_STATE and "shut down" in exc.value.message
+    assert d.handle(s, "abort", {})["aborted"] is True
+    assert d.handle(s, "shutdown", {}) == {"ok": True, "was_streaming": False}
+    audit = [json.loads(line) for line in (h.roots.logs_dir / "audit.jsonl").read_text().splitlines()]
+    assert [a["action"] for a in audit].count("shutdown") == 1
+    assert any(a["action"] == "attach" and a["result"] == "denied:closed" for a in audit)
+
+
+def test_serve_process_exits_on_shutdown_rpc_and_removes_daemon_json(tmp_path, capsys):
+    data = str(tmp_path / "data")
+    env = dict(os.environ)
+    env.pop("LASERBEAKD_HOME", None)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "laserbeakd", "--data-dir", data, "serve"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    info_path = tmp_path / "data" / "daemon.json"
+    try:
+        info = json.loads(proc.stdout.readline())
+        assert info["port"] > 0 and info["admin_port"] > 0
+        assert info_path.is_file()
+        with DaemonClient("127.0.0.1", info["port"], timeout=5) as c:
+            assert c.call("ping")["pong"] is True
+            assert c.call("shutdown") == {"ok": True, "was_streaming": False}
+        assert proc.wait(timeout=10) == 0, "serve did not exit after the shutdown RPC"
+        assert not info_path.exists(), "daemon.json left behind after shutdown"
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()
+    # and the CLI now reports a clean "daemon not running" message
+    assert cli.main(["--data-dir", data, "status"]) == 1
+    err = capsys.readouterr().err
+    assert "daemon not running" in err and "daemon not reachable" in err
+
+
+def test_cli_status_reports_daemon_not_running_when_daemon_json_is_missing(tmp_path, capsys):
+    assert cli.main(["--data-dir", str(tmp_path / "empty"), "status"]) == 1
+    err = capsys.readouterr().err
+    assert "daemon not running" in err
+    assert "daemon not reachable" in err
+    assert "daemon.json" in err
+
+
+def test_cli_status_reports_stale_daemon_json_cleanly(tmp_path, capsys):
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    dead_port = sock.getsockname()[1]
+    sock.close()
+    (tmp_path / "daemon.json").write_text(
+        json.dumps({"host": "127.0.0.1", "port": dead_port, "admin_port": dead_port, "pid": 999999}),
+        encoding="utf-8",
+    )
+    assert cli.main(["--data-dir", str(tmp_path), "status"]) == 1
+    err = capsys.readouterr().err
+    assert "daemon not running" in err and "stale daemon.json" in err
+    assert "daemon not reachable" in err

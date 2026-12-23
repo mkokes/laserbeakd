@@ -360,6 +360,7 @@ class Daemon:
         self.audit_log = self.roots.logs_dir / "audit.jsonl"
         self._audit_chain = AuditChain(self.audit_log, clock=self._clock)
         self._closed = False
+        self._shutdown_event = threading.Event()
         self._stream_lock = threading.Lock()
         self._serial_lock = threading.RLock()
         self._job_controller: str | None = None
@@ -378,6 +379,15 @@ class Daemon:
     @property
     def state(self) -> str:
         return self._state
+
+    @property
+    def closed(self) -> bool:
+        """True once `shutdown()` has run: the serve loop must stop and exit."""
+        return self._closed
+
+    @property
+    def shutdown_event(self) -> threading.Event:
+        return self._shutdown_event
 
     def _set_state(self, state: str) -> None:
         assert state in STATES, state
@@ -516,6 +526,11 @@ class Daemon:
             raise RpcError(ERR_PARAMS, "params must be an object")
         if method == "ping":
             return {"pong": True, "version": __version__}
+        if self._closed and method not in ("abort", "shutdown"):
+            # shutdown really closed the daemon: refuse everything except the always-live
+            # abort and an idempotent shutdown (the serve loop is exiting anyway)
+            self.audit(session.actor, method, {"level": session.level}, "denied:closed")
+            raise RpcError(ERR_STATE, f"daemon has shut down; {method} refused")
         handler = getattr(self, f"rpc_{method}", None)
         if handler is None:
             raise RpcError(-32601, f"method not found: {method}")
@@ -1292,6 +1307,8 @@ class Daemon:
             t.join(timeout=timeout)
 
     def shutdown(self) -> dict:
+        if self._closed:
+            return {"ok": True, "was_streaming": False}
         was_streaming = self._state == "streaming"
         if was_streaming:
             try:
@@ -1306,6 +1323,7 @@ class Daemon:
             pass
         self._set_state("idle")
         self._closed = True
+        self._shutdown_event.set()
         self.audit("daemon", "shutdown", {"was_streaming": was_streaming}, "ok")
         return {"ok": True, "was_streaming": was_streaming}
 

@@ -83,11 +83,23 @@ def _cmd_devices(roots) -> int:
 
 
 def _cmd_status(roots) -> int:
+    info_path = roots.data_dir / "daemon.json"
+    if not info_path.is_file():
+        print(
+            "laserbeakd: daemon not running (daemon not reachable: no daemon.json at "
+            f"{info_path}); start it with `laserbeakd serve`",
+            file=sys.stderr,
+        )
+        return 1
     try:
         client = DaemonClient.from_roots(roots, timeout=5.0)
         status = client.call("get_status")
-    except (FileNotFoundError, ConnectionError, OSError) as e:
-        print(f"laserbeakd: daemon not reachable: {e}", file=sys.stderr)
+    except (FileNotFoundError, ConnectionError, OSError, ValueError, KeyError) as e:
+        print(
+            f"laserbeakd: daemon not running (stale daemon.json at {info_path}: daemon not "
+            f"reachable: {e}); start it with `laserbeakd serve`",
+            file=sys.stderr,
+        )
         return 1
     except Exception as e:  # RPC error
         print(f"laserbeakd: error: {e}", file=sys.stderr)
@@ -210,8 +222,9 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, AttributeError):
                 pass
         try:
-            while not stop["flag"]:
-                time.sleep(0.2)
+            # stop on SIGINT/SIGTERM or when the `shutdown` RPC closes the daemon
+            while not stop["flag"] and not daemon.closed:
+                time.sleep(0.05)
         except KeyboardInterrupt:
             pass
         finally:
