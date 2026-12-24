@@ -432,18 +432,24 @@ class _TimeoutOnOffsetsFake(_MposOnlyT1ProFake):
 
 def test_get_status_resolves_wpos_for_mpos_only_board_no_wco(tmp_path):
     """LBK-22-F1 (a): MPos-only board with no WCO ever resolves wpos and caches WCO."""
-    h = Harness(tmp_path, fake_cls=_MposOnlyT1ProFake)
+    h = Harness(
+        tmp_path,
+        fake_cls=_MposOnlyT1ProFake,
+        fake_kwargs={"g54": "2.500,3.500,0.000"},
+    )
     s = h.session("machine")
     h.daemon.handle(s, "attach", {"port": "FAKE"})
 
     gs1 = h.daemon.handle(s, "get_status", {})
     assert gs1["mpos"] == [0.0, 0.0, 0.0]
-    assert gs1["wpos"] == [0.0, 0.0, 0.0]
+    assert gs1["wpos"] == [-2.5, -3.5, 0.0]
+    assert gs1["wpos_source"] == "offsets"
 
     h.fakes[0].mpos = [12.5, 7.25, 0.0]
     gs2 = h.daemon.handle(s, "get_status", {})
     assert gs2["mpos"] == [12.5, 7.25, 0.0]
-    assert gs2["wpos"] == [12.5, 7.25, 0.0]
+    assert gs2["wpos"] == [10.0, 3.75, 0.0]
+    assert gs2["wpos_source"] == "offsets"
     # Hot status-poll path must not re-query $G/$# on every poll
     assert h.fakes[0].query_counts["$G"] <= 1
     assert h.fakes[0].query_counts["$#"] <= 1

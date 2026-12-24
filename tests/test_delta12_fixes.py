@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 
+import pytest
 from test_delta2_fixes import SQUARE_13, Harness
 
 from laserbeakd.daemon import (
     DEFAULT_IDLE_WAIT_TIMEOUT_S,
+    ERR_BUSY,
+    ERR_DEVICE,
+    ERR_STATE,
     MAX_IDLE_WAIT_TIMEOUT_S,
+    RpcError,
     frame_idle_wait_bound_s,
+    verify_audit_chain,
 )
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.paths import resolve_roots
@@ -250,3 +258,257 @@ def test_probe_dollar_i_boot_msg_burst_before_producer_only_still_ignored():
     assert res.healthy is True
     assert res.producer == "THMG LS WIFI V1.1"
     assert res.info["PRODUCER"] == "THMG LS WIFI V1.1"
+
+
+# --------------------------------------------------------------------------- #
+# LBK-53 / D11-1 & D11-6: late $# reply resync + shorter offset-query timeout
+# --------------------------------------------------------------------------- #
+
+
+class _LateDollarHashFake(FakeGrblSerial):
+    """Simulates a board that answers $# late (after timeout), leaving stale ok if not drained."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.mpos = [10.0, 20.0, 0.0]
+        self._dollar_hash_seen = False
+
+    def _status_line(self) -> str:
+        x, y, z = self.mpos
+        return f"<{self.state}|MPos:{x:.3f},{y:.3f},{z:.3f}|FS:0,0>"
+
+    def _process(self, line: str) -> None:
+        cmd = line.strip().upper()
+        if cmd == "$G":
+            self._emit("[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]")
+            self._emit("ok")
+            return
+        if cmd == "$#":
+            self._dollar_hash_seen = True
+            return  # withhold reply until test injects it late
+        super()._process(line)
+
+    def emit_late_dollar_hash(self) -> None:
+        self._emit("[G54:7.000,8.000,0.000]")
+        self._emit("ok")
+
+
+class _SilentDollarHashFake(_LateDollarHashFake):
+    """Never answers $# at all."""
+
+    pass
+
+
+def test_late_dollar_hash_reply_after_timeout_does_not_shift_next_job_acks(tmp_path):
+    """D11-1: late $# [G54:...]+ok arriving after timeout is drained and never shifts acks."""
+    h = Harness(tmp_path, fake_cls=_LateDollarHashFake, stream_timeout=0.08)
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["wpos"] == [10.0, 20.0, 0.0]
+    assert gs["wpos_source"] == "fallback"
+    assert h.fakes[0]._dollar_hash_seen is True
+
+    # Board now emits the late $# reply into the RX buffer
+    h.fakes[0].emit_late_dollar_hash()
+
+    # Subsequent send_line('G21') must NOT consume the stale [G54:...] / ok
+    assert h.daemon._streamer is not None
+    res = h.daemon._streamer.send_line("G21")
+    assert res["ok"] is True
+    assert not any("[G54:" in m for m in res["messages"])
+
+    # Full job also streams cleanly with no shifted acks
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+    out = h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert out["started"] is True
+    assert h.daemon.wait_for_job(timeout=5.0)
+    assert h.daemon._job is not None
+    assert h.daemon._job.state == "done"
+
+
+def test_never_answered_dollar_hash_refuses_send_fail_closed(tmp_path):
+    """D11-1: if $# times out and no late ack ever arrives, send refuses fail-closed."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_SilentDollarHashFake,
+        stream_timeout=0.08,
+        idle_wait_timeout_s=0.5,
+        idle_poll_interval_s=0.01,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["wpos_source"] == "fallback"
+
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    with pytest.raises(RpcError) as exc:
+        h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert exc.value.code == ERR_STATE
+    assert "desynchronised" in exc.value.message.lower()
+    assert h.daemon.state == "armed"
+    assert h.daemon._job is not None
+    assert h.daemon._job.lines_done == 0
+
+
+def test_offset_query_uses_shorter_dedicated_timeout(tmp_path):
+    """D11-6: $# timeout uses offset_query_timeout_s (~1 s) instead of full 5 s stream_timeout."""
+    h = Harness(tmp_path, fake_cls=_SilentDollarHashFake, stream_timeout=5.0)
+    assert h.daemon._streamer is None
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    assert h.daemon._streamer is not None
+    h.daemon._streamer.offset_query_timeout_s = 0.12
+
+    t0 = time.monotonic()
+    gs = h.daemon.handle(s, "get_status", {})
+    elapsed = time.monotonic() - t0
+    assert gs["wpos_source"] == "fallback"
+    assert elapsed < 1.5
+
+
+# --------------------------------------------------------------------------- #
+# LBK-53 / D11-2: set_profile refused during send's Idle wait
+# --------------------------------------------------------------------------- #
+
+
+class _HoldRunFake(FakeGrblSerial):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.state = "Run"
+
+    def _process(self, line: str) -> None:
+        super()._process(line)
+        if line.strip().upper() == "$H":
+            self.state = "Run"
+
+
+def test_set_profile_refused_during_send_idle_wait_and_preserves_token(tmp_path):
+    """D11-2: set_profile is refused with ERR_BUSY during Idle wait and does not burn token."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_HoldRunFake,
+        idle_wait_timeout_s=0.6,
+        idle_poll_interval_s=0.02,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    send_tok = h.mint("send", {"job_id": job.job_id})
+    prof_tok = h.mint("set_profile", {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}})
+
+    send_exc: list[BaseException] = []
+
+    def do_send():
+        try:
+            h.daemon.handle(s, "send", {"job_id": job.job_id, "token": send_tok})
+        except BaseException as e:
+            send_exc.append(e)
+
+    t = threading.Thread(target=do_send)
+    t.start()
+    time.sleep(0.1)
+
+    with pytest.raises(RpcError) as exc:
+        h.daemon.handle(
+            s,
+            "set_profile",
+            {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}, "token": prof_tok},
+        )
+    assert exc.value.code == ERR_BUSY
+    t.join(timeout=5.0)
+    assert not t.is_alive()
+    assert len(send_exc) == 1
+
+    # No $30=900 was written during the Idle wait
+    written = b"".join(h.fakes[0].written).decode("ascii", errors="replace")
+    assert "$30=900" not in written
+
+    # Token was preserved and works once the Idle wait is over
+    res = h.daemon.handle(
+        s,
+        "set_profile",
+        {"machine_id": "hanboost-t1-pro", "delta": {"30": 900}, "token": prof_tok},
+    )
+    assert res["applied"] == {"30": 900}
+
+
+# --------------------------------------------------------------------------- #
+# LBK-53 / D11-3: wpos_source exposed in get_status
+# --------------------------------------------------------------------------- #
+
+
+def test_get_status_exposes_wpos_source_status(tmp_path):
+    """D11-3: status report with WPos/WCO exposes wpos_source == 'status'."""
+    h = Harness(tmp_path)
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["wpos_source"] == "status"
+    assert gs["machine_status"]["wpos_source"] == "status"
+
+
+# --------------------------------------------------------------------------- #
+# LBK-53 / D11-4: link drop during Idle wait writes send + serial_lost audits
+# --------------------------------------------------------------------------- #
+
+
+class _OsErrorOnWaitPollFake(FakeGrblSerial):
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._drop_on_poll = False
+
+    def write(self, data: bytes) -> int:
+        if b"?" in data and self._drop_on_poll:
+            raise OSError("simulated USB disconnect during idle wait")
+        return super().write(data)
+
+
+def test_send_serial_lost_during_idle_wait_audits_both_and_chain_verifies(tmp_path):
+    """D11-4: OSError in Idle wait writes one serial_lost + one send(denied:serial_lost)."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_OsErrorOnWaitPollFake,
+        idle_wait_timeout_s=1.0,
+        idle_poll_interval_s=0.01,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    h.fakes[0]._drop_on_poll = True
+    with pytest.raises(RpcError) as exc:
+        h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert exc.value.code == ERR_DEVICE
+
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert sum(1 for a in audits if a.get("action") == "serial_lost") == 1
+    assert (
+        sum(
+            1
+            for a in audits
+            if a.get("action") == "send" and a.get("result") == "denied:serial_lost"
+        )
+        == 1
+    )
+    ok, _msg = verify_audit_chain(audit_path)
+    assert ok is True
