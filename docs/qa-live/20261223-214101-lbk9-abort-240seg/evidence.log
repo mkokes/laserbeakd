@@ -1,0 +1,128 @@
+# job 20261223-214101-lbk9-abort-240seg machine hanboost-t1-pro lines 249
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S150
+ok
+> G0 X22.500 Y32.500
+ok
+> G1 F300
+ok
+> G1 X22.667 Y32.500
+ok
+> G1 X22.833 Y32.500
+ok
+> G1 X23.000 Y32.500
+ok
+> G1 X23.167 Y32.500
+ok
+> G1 X23.333 Y32.500
+ok
+> G1 X23.500 Y32.500
+ok
+> G1 X23.667 Y32.500
+ok
+> G1 X23.833 Y32.500
+ok
+> G1 X24.000 Y32.500
+ok
+> G1 X24.167 Y32.500
+ok
+> G1 X24.333 Y32.500
+ok
+> G1 X24.500 Y32.500
+ok
+> G1 X24.667 Y32.500
+ok
+> G1 X24.833 Y32.500
+ok
+> G1 X25.000 Y32.500
+ok
+> G1 X25.167 Y32.500
+ok
+> G1 X25.333 Y32.500
+ok
+> G1 X25.500 Y32.500
+ok
+> G1 X25.667 Y32.500
+ok
+> G1 X25.833 Y32.500
+ok
+> G1 X26.000 Y32.500
+ok
+> G1 X26.167 Y32.500
+ok
+> G1 X26.333 Y32.500
+ok
+> G1 X26.500 Y32.500
+ok
+> G1 X26.667 Y32.500
+ok
+> G1 X26.833 Y32.500
+ok
+> G1 X27.000 Y32.500
+ok
+> G1 X27.167 Y32.500
+ok
+> G1 X27.333 Y32.500
+ok
+> G1 X27.500 Y32.500
+ok
+> G1 X27.667 Y32.500
+ok
+> G1 X27.833 Y32.500
+ok
+> G1 X28.000 Y32.500
+ok
+> G1 X28.167 Y32.500
+ok
+> G1 X28.333 Y32.500
+ok
+> G1 X28.500 Y32.500
+ok
+> G1 X28.667 Y32.500
+ok
+> G1 X28.833 Y32.500
+ok
+> G1 X29.000 Y32.500
+ok
+> G1 X29.167 Y32.500
+ok
+> G1 X29.333 Y32.500
+ok
+> G1 X29.500 Y32.500
+ok
+> G1 X29.667 Y32.500
+ok
+> G1 X29.833 Y32.500
+ok
+> G1 X30.000 Y32.500
+ok
+> G1 X30.167 Y32.500
+ok
+> G1 X30.333 Y32.500
+ok
+> G1 X30.500 Y32.500
+ok
+> G1 X30.667 Y32.500
+ok
+> G1 X30.833 Y32.500
+ok
+> G1 X31.000 Y32.500
+ok
+> G1 X31.167 Y32.500
+ok
+> G1 X31.333 Y32.500
+ok
+> G1 X31.500 Y32.500
+ok
+> G1 X31.667 Y32.500
+< abort/reset before ok; line not counted
+# abort requested; stream stopped
+# abort: feed hold -> soft reset (0x18); beam off; homed cleared
+# done lines_ok=61 lines_total=249 errors=0 duration_s=2.50 end_state=Aborted

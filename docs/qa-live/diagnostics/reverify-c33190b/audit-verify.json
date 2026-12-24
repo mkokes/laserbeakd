@@ -1,0 +1,10 @@
+{
+  "verify_audit_chain": {
+    "ok": true,
+    "reason": "ok"
+  },
+  "record_count": 202,
+  "last_seq": 202,
+  "last_hash": "112b25f008e48e02c8fbf4e116f3c143799bf9627b2e873e03e5885334d133fc",
+  "sha256": "6b5c3b7271fc62818d9116e7f303f22f97fdefb2b3fdf87e11dd4e9b1afaf827"
+}

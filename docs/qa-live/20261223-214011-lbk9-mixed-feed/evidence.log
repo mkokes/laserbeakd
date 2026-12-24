@@ -1,0 +1,26 @@
+# job 20261223-214011-lbk9-mixed-feed machine hanboost-t1-pro lines 12
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> G0 X22.500 Y22.500
+ok
+> M3 S80
+ok
+> G1 F300
+ok
+> G1 X32.500 Y22.500
+ok
+> G1 F20
+ok
+> G1 X32.500 Y26.500
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+# done lines_ok=12 lines_total=12 errors=0 duration_s=14.80 end_state=Idle

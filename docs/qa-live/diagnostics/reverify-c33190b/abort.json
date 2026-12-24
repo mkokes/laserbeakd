@@ -1,0 +1,131 @@
+{
+  "job_id": "20261223-214101-lbk9-abort-240seg",
+  "abort_response": {
+    "aborted": true,
+    "was_streaming": true,
+    "delivered": true
+  },
+  "aborted_at_lines": 61,
+  "result": {
+    "job_id": "20261223-214101-lbk9-abort-240seg",
+    "source": "abort_240.svg",
+    "mode": "vector",
+    "machine_id": "hanboost-t1-pro",
+    "material_id": "qa-lowpower",
+    "chosen_preset_id": "qa-lowpower",
+    "power_s": 150.0,
+    "feed_mm_per_min": 300.0,
+    "passes": 1,
+    "scale": 1.0,
+    "size_mm": [
+      10.0,
+      10.0
+    ],
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "line_count": 249,
+    "est_time_s": 15.91,
+    "preflight": {
+      "issues_found": 0,
+      "issues": [],
+      "inside_bed": true,
+      "est_time_s": 15.91,
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "summary": "0 issues found"
+    },
+    "warnings": [],
+    "work_area": {
+      "x": 55,
+      "y": 55,
+      "margin_mm": 0.5,
+      "origin": "bottom-left"
+    },
+    "gcode_sha256": "d10f2f4290860d74d1f6e826ab01acc2ea7669d2c0238e5d5a291d840e1e0726",
+    "preview": {
+      "width_px": 472,
+      "height_px": 472,
+      "px_per_mm": 8.0
+    },
+    "created_at": "2026-12-23T21:41:01",
+    "lines_total": 249,
+    "lines_ok": 61,
+    "errors": [],
+    "duration_s": 2.5,
+    "end_state": "Aborted",
+    "state": "aborted"
+  },
+  "status_after": {
+    "state": "idle",
+    "machine_id": "hanboost-t1-pro",
+    "port": "COM9",
+    "attached": true,
+    "link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "homed": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "WCO": "0.000,0.000,0.000"
+      }
+    },
+    "wpos": null,
+    "mpos": [
+      23.795,
+      32.496,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_id": "20261223-214101-lbk9-abort-240seg",
+    "lines_done": 61,
+    "lines_total": 249,
+    "percent": 24.5,
+    "job_state": "aborted",
+    "current_job": {
+      "job_id": "20261223-214101-lbk9-abort-240seg",
+      "state": "aborted",
+      "lines_done": 61,
+      "lines_total": 249,
+      "percent": 24.5,
+      "errors": [],
+      "end_state": "Aborted"
+    },
+    "last_job": {
+      "job_id": "20261223-214101-lbk9-abort-240seg",
+      "state": "aborted",
+      "end_state": "Aborted",
+      "lines_ok": 61,
+      "lines_total": 249,
+      "errors": [],
+      "duration_s": 2.5
+    },
+    "machine_status_stale": false,
+    "session_id": "30bb9c92c654",
+    "session_level": "machine"
+  },
+  "evidence": "# job 20261223-214101-lbk9-abort-240seg machine hanboost-t1-pro lines 249\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X22.667 Y32.500\nok\n> G1 X22.833 Y32.500\nok\n> G1 X23.000 Y32.500\nok\n> G1 X23.167 Y32.500\nok\n> G1 X23.333 Y32.500\nok\n> G1 X23.500 Y32.500\nok\n> G1 X23.667 Y32.500\nok\n> G1 X23.833 Y32.500\nok\n> G1 X24.000 Y32.500\nok\n> G1 X24.167 Y32.500\nok\n> G1 X24.333 Y32.500\nok\n> G1 X24.500 Y32.500\nok\n> G1 X24.667 Y32.500\nok\n> G1 X24.833 Y32.500\nok\n> G1 X25.000 Y32.500\nok\n> G1 X25.167 Y32.500\nok\n> G1 X25.333 Y32.500\nok\n> G1 X25.500 Y32.500\nok\n> G1 X25.667 Y32.500\nok\n> G1 X25.833 Y32.500\nok\n> G1 X26.000 Y32.500\nok\n> G1 X26.167 Y32.500\nok\n> G1 X26.333 Y32.500\nok\n> G1 X26.500 Y32.500\nok\n> G1 X26.667 Y32.500\nok\n> G1 X26.833 Y32.500\nok\n> G1 X27.000 Y32.500\nok\n> G1 X27.167 Y32.500\nok\n> G1 X27.333 Y32.500\nok\n> G1 X27.500 Y32.500\nok\n> G1 X27.667 Y32.500\nok\n> G1 X27.833 Y32.500\nok\n> G1 X28.000 Y32.500\nok\n> G1 X28.167 Y32.500\nok\n> G1 X28.333 Y32.500\nok\n> G1 X28.500 Y32.500\nok\n> G1 X28.667 Y32.500\nok\n> G1 X28.833 Y32.500\nok\n> G1 X29.000 Y32.500\nok\n> G1 X29.167 Y32.500\nok\n> G1 X29.333 Y32.500\nok\n> G1 X29.500 Y32.500\nok\n> G1 X29.667 Y32.500\nok\n> G1 X29.833 Y32.500\nok\n> G1 X30.000 Y32.500\nok\n> G1 X30.167 Y32.500\nok\n> G1 X30.333 Y32.500\nok\n> G1 X30.500 Y32.500\nok\n> G1 X30.667 Y32.500\nok\n> G1 X30.833 Y32.500\nok\n> G1 X31.000 Y32.500\nok\n> G1 X31.167 Y32.500\nok\n> G1 X31.333 Y32.500\nok\n> G1 X31.500 Y32.500\nok\n> G1 X31.667 Y32.500\n< abort/reset before ok; line not counted\n# abort requested; stream stopped\n# abort: feed hold -> soft reset (0x18); beam off; homed cleared\n# done lines_ok=61 lines_total=249 errors=0 duration_s=2.50 end_state=Aborted\n"
+}

@@ -1,0 +1,67 @@
+{
+  "job_id": "20261223-213930-lbk9-slow-s80-f30",
+  "source": "burn_b.svg",
+  "mode": "vector",
+  "machine_id": "hanboost-t1-pro",
+  "material_id": "qa-slow-s80",
+  "chosen_preset_id": "qa-slow-s80",
+  "power_s": 80.0,
+  "feed_mm_per_min": 30.0,
+  "passes": 1,
+  "scale": 1.0,
+  "size_mm": [
+    4.0,
+    4.0
+  ],
+  "bbox": {
+    "x_min": 25.5,
+    "y_min": 25.5,
+    "x_max": 29.5,
+    "y_max": 29.5
+  },
+  "line_count": 13,
+  "est_time_s": 109.99,
+  "preflight": {
+    "issues_found": 1,
+    "issues": [
+      {
+        "code": "feed_below_min_feed",
+        "message": "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+      }
+    ],
+    "inside_bed": true,
+    "est_time_s": 109.99,
+    "bbox": {
+      "x_min": 25.5,
+      "y_min": 25.5,
+      "x_max": 29.5,
+      "y_max": 29.5
+    },
+    "summary": "1 issues found",
+    "warnings": [
+      "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+    ]
+  },
+  "warnings": [
+    "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+  ],
+  "work_area": {
+    "x": 55,
+    "y": 55,
+    "margin_mm": 0.5,
+    "origin": "bottom-left"
+  },
+  "gcode_sha256": "d4fa2407ab42c2247c1cb9a331c21e948a202ac285dd8927a04bd5df65b93dbe",
+  "preview": {
+    "width_px": 472,
+    "height_px": 472,
+    "px_per_mm": 8.0
+  },
+  "created_at": "2026-12-23T21:39:30",
+  "lines_total": 13,
+  "lines_ok": 13,
+  "errors": [],
+  "duration_s": 33.964,
+  "end_state": "Idle",
+  "state": "done"
+}

@@ -1,0 +1,22 @@
+{
+  "refusals": [
+    {
+      "level": "machine",
+      "code": -32001,
+      "message": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)"
+    },
+    {
+      "level": "read",
+      "code": -32001,
+      "message": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)"
+    }
+  ],
+  "admin_shutdown": {
+    "ok": true,
+    "was_streaming": false
+  },
+  "call_duration_s": 0.002,
+  "process_exit_s": 1.007,
+  "json_removed_s": 0.0,
+  "stderr_bytes": 0
+}

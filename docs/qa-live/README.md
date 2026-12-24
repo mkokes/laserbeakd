@@ -44,6 +44,19 @@ Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — 
 
 Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — delta-3 audit fixes (fix/delta2-audit @ d86ebf6)".
 
+**Delta-5 follow-up re-verification pass (2026-12-23 21:39–21:41, HEAD `c33190b` on `fix/delta5-followups`, fixes LBK-40..LBK-48):**
+
+| Path | What it is |
+|---|---|
+| `20261223-213911-lbk9-square-10mm/` | Burn A (regression): 10 × 10 mm square **outline**, S150, F300, 1 pass. **13/13 ok**, `end_state Idle`, `duration_s 10.288`, no watchdog, in-wait polls recorded. |
+| `20261223-213930-lbk9-slow-s80-f30/` | Burn B (key slow path, LBK-43/45): 4 × 4 mm square outline, S80, F30 (0.5 mm/s), 1 pass. Perimeter 16 mm -> **33.964 s** burn with trailing `M5` ok withheld for the drain. **13/13 ok**, `end_state Idle`, `errors []`, **no `ok_timeout`**, **no `laser_on_no_motion`**, in-wait polls continuously recorded during the 34 s wait. |
+| `20261223-214011-lbk9-mixed-feed/` | Burn C (D6-1 regression check live, LBK-46): mixed-feed fast then slow (G1 F300 10 mm = 2 s, then G1 F20 4 mm = 12 s), S80. **12/12 ok**, `end_state Idle`, `duration_s 14.800`, **no false trip** (the shape that false-tripped at `814d747` completes cleanly). |
+| `20261223-214034-lbk9-raster-dither/` | Burn D (dense short-segment raster, LBK-45): 10 × 10 mm PNG dither at S80 F300. **72/72 ok**, `end_state Idle`, `duration_s 18.714`, **no false trip** from every-line extended wait, no `ok_timeout`. |
+| `20261223-214101-lbk9-abort-240seg/` | Abort test (240-segment polygon, 249 lines): aborted mid-stream at 61/249: `lines_ok 61 == lines_done 61`, single `<` marker + single trail line, `end_state Aborted`, `abort` -> `{aborted true, was_streaming true, delivered true}`. |
+| `diagnostics/reverify-c33190b/` | `probe_fresh.json` (COM9 ok/healthy, banner `Grbl 1.1h`, 53 settings, `diff {}`), `settings_diff.json`, `burn_a_timeline.json`, `burn_b_timeline.json` (34 s wait timeline + in-wait status updates), `burn_c_timeline.json` (FIFO yardstick advance proof), `burn_d_timeline.json` (dense short-segment ack timeline), `abort.json`, `shutdown_rpc.json` (read/machine refusals `-32001`, admin exit in 1.007 s), `final_serial.json` (post-exit raw `?` `<Idle|MPos:23.795,32.496,0.000|FS:0,0>` beam off, port released), `audit-verify.json` (202 records, valid chain), `run_log.json`, `summary.json`, daemon stdout/stderr (stderr 0 bytes). |
+
+Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — delta-5 follow-up fixes (fix/delta5-followups @ c33190b)".
+
 Each job folder holds `evidence.log` (every line written to GRBL with its `ok`/error and the
 daemon's end-of-job record), `result.json` (prepare-time fields + runtime outcome), `preview.png`,
 `job.gcode` and `input.svg`. `result.json gcode_sha256` equals the sha256 of the committed

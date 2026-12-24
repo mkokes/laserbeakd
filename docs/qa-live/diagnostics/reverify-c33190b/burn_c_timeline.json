@@ -1,0 +1,4712 @@
+{
+  "job_id": "20261223-214011-lbk9-mixed-feed",
+  "result": {
+    "job_id": "20261223-214011-lbk9-mixed-feed",
+    "source": "qa-fixture-mixed-feed",
+    "mode": "vector",
+    "machine_id": "hanboost-t1-pro",
+    "material_id": "qa-slow-s80",
+    "power_s": 80.0,
+    "feed_mm_per_min": 300.0,
+    "passes": 1,
+    "size_mm": [
+      10.0,
+      4.0
+    ],
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 26.5
+    },
+    "line_count": 12,
+    "created_at": "2026-12-23T21:40:11.554237",
+    "gcode_sha256": "eaf6d22db25c2e8dfb0ed2af01ffc255fb9632a59ceb7081a2408a08446c339a",
+    "note": "QA fixture: LBK-46 mixed-feed fast-then-slow (D6-1 regression check)",
+    "lines_total": 12,
+    "lines_ok": 12,
+    "errors": [],
+    "duration_s": 14.8,
+    "end_state": "Idle",
+    "state": "done"
+  },
+  "timeline": [
+    {
+      "t": 0.008,
+      "lines_done": 0,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.109,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.21,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.311,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        2.278,
+        2.278,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          2.278,
+          2.278,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      }
+    },
+    {
+      "t": 0.412,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        2.278,
+        2.278,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          2.278,
+          2.278,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      }
+    },
+    {
+      "t": 0.513,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        6.132,
+        6.132,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          6.132,
+          6.132,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.614,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        6.132,
+        6.132,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          6.132,
+          6.132,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.715,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        6.132,
+        6.132,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          6.132,
+          6.132,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.816,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        10.023,
+        10.023,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          10.023,
+          10.023,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 0.917,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        10.023,
+        10.023,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          10.023,
+          10.023,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 1.017,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        13.904,
+        13.904,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          13.904,
+          13.904,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 1.118,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        13.904,
+        13.904,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          13.904,
+          13.904,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 1.22,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        17.748,
+        17.748,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          17.748,
+          17.748,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 1.321,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        17.748,
+        17.748,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          17.748,
+          17.748,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 1.422,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        17.748,
+        17.748,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          17.748,
+          17.748,
+          0.0
+        ],
+        "fs": [
+          1414.0,
+          0.0
+        ],
+        "feed": 1414.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 1.523,
+      "lines_done": 5,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        21.583,
+        21.583,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          21.583,
+          21.583,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 1.624,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        22.501,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          22.501,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      }
+    },
+    {
+      "t": 1.725,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        22.501,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          22.501,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      }
+    },
+    {
+      "t": 1.826,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        23.523,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          23.523,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 1.927,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        23.523,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          23.523,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 2.027,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        23.523,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          23.523,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 2.128,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        24.695,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          24.695,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.229,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        24.695,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          24.695,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.33,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        25.858,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          25.858,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.432,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        25.858,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          25.858,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.533,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        27.02,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          27.02,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.634,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        27.02,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          27.02,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.735,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        27.02,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          27.02,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.836,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        28.174,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          28.174,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 2.938,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        28.174,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          28.174,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.038,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        29.336,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          29.336,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.139,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        29.336,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          29.336,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.24,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        30.508,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          30.508,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 3.341,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        30.508,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          30.508,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          300.0,
+          80.0
+        ],
+        "feed": 300.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 3.442,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        31.661,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        294.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          31.661,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          294.0,
+          80.0
+        ],
+        "feed": 294.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.543,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        31.661,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        294.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          31.661,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          294.0,
+          80.0
+        ],
+        "feed": 294.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.644,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        31.661,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        294.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          31.661,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          294.0,
+          80.0
+        ],
+        "feed": 294.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.745,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.52,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.52,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.846,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.52,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.52,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 3.947,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.605,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.605,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.048,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.605,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.605,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.149,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.68,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.68,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 4.251,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.68,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.68,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 4.352,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.68,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.68,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 4.453,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.764,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.764,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.553,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.764,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.764,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.654,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.848,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.848,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.756,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.848,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.848,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.857,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.933,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.933,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 4.958,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.933,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.933,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.06,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        22.933,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          22.933,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.161,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.017,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.017,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.262,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.017,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.017,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.363,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.101,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.101,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.465,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.101,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.101,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.566,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.186,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.186,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 5.668,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.186,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.186,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 5.77,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.27,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.27,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.871,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.27,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.27,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 5.973,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.27,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.27,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.074,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.355,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.355,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.174,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.355,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.355,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.276,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.43,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.43,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.377,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.43,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.43,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.479,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.514,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.514,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 6.58,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.514,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.514,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 6.681,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.514,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.514,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 6.782,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.598,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.598,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.883,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.598,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.598,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 6.984,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.683,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.683,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.085,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.683,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.683,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.186,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.767,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.767,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.287,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.767,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.767,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.388,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.767,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.767,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.489,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.851,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.851,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.59,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.851,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.851,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.691,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.936,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.936,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.792,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        23.936,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          23.936,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 7.893,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.011,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.011,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 7.995,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.011,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.011,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 8.096,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.095,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.095,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.197,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.095,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.095,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.298,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.095,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.095,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.399,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.18,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.18,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.5,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.18,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.18,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.601,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.264,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.264,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.702,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.264,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.264,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 8.802,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.348,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.348,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 8.903,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.348,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.348,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 9.006,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.348,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.348,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 9.107,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.433,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.433,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.208,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.433,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.433,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.309,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.517,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.517,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.41,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.517,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.517,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.511,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.602,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.602,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.612,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.602,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.602,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.713,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.602,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.602,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.814,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.677,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.677,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 9.915,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.677,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.677,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.017,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.761,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.761,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.118,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.761,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.761,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.219,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.845,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.845,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 10.32,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.845,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.845,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 10.421,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.93,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.93,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.522,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.93,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.93,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.623,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        24.93,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          24.93,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.725,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.014,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.014,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.826,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.014,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.014,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 10.927,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.098,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.098,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.028,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.098,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.098,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.129,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.183,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.183,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 11.23,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.183,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.183,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 11.331,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.183,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.183,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 11.432,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.258,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.258,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.533,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.258,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.258,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.634,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.342,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.342,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.735,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.342,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.342,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.836,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.427,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.427,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 11.937,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.427,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.427,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.038,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.427,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.427,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.139,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.511,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.511,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.24,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.511,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.511,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.341,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.595,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.595,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.443,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.595,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.595,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.544,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.68,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.68,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 12.645,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.68,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.68,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      }
+    },
+    {
+      "t": 12.746,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.764,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.764,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.847,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.764,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.764,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 12.948,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.764,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.764,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.049,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.839,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.839,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.15,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.839,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.839,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.251,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.923,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.923,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.351,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        25.923,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          25.923,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.452,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.008,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.008,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 13.553,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.008,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.008,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 13.654,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.008,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.008,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {
+          "Ov": "100,100,100",
+          "A": "S"
+        }
+      }
+    },
+    {
+      "t": 13.755,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.092,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.092,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.856,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.092,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.092,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 13.958,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.177,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.177,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.059,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.177,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.177,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.16,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.261,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.261,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.261,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.261,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.261,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.362,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.261,
+        0.0
+      ],
+      "fs": [
+        20.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.261,
+          0.0
+        ],
+        "fs": [
+          20.0,
+          80.0
+        ],
+        "feed": 20.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.463,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.345,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.345,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          80.0
+        ],
+        "feed": 0.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.564,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.345,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.345,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          80.0
+        ],
+        "feed": 0.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.665,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.43,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.43,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          80.0
+        ],
+        "feed": 0.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.766,
+      "lines_done": 10,
+      "lines_total": 12,
+      "state": "streaming",
+      "mpos": [
+        32.496,
+        26.43,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        80.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.496,
+          26.43,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          80.0
+        ],
+        "feed": 0.0,
+        "spindle": 80.0,
+        "fields": {}
+      }
+    },
+    {
+      "t": 14.876,
+      "lines_done": 12,
+      "lines_total": 12,
+      "state": "done",
+      "mpos": [
+        32.318,
+        26.345,
+        0.0
+      ],
+      "fs": [
+        1290.0,
+        0.0
+      ],
+      "mach_st": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          32.318,
+          26.345,
+          0.0
+        ],
+        "fs": [
+          1290.0,
+          0.0
+        ],
+        "feed": 1290.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      }
+    }
+  ],
+  "evidence": "# job 20261223-214011-lbk9-mixed-feed machine hanboost-t1-pro lines 12\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> G0 X22.500 Y22.500\nok\n> M3 S80\nok\n> G1 F300\nok\n> G1 X32.500 Y22.500\nok\n> G1 F20\nok\n> G1 X32.500 Y26.500\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n# done lines_ok=12 lines_total=12 errors=0 duration_s=14.80 end_state=Idle\n"
+}
