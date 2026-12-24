@@ -17,12 +17,20 @@ import time
 
 import pytest
 from test_delta2_fixes import Harness, MovingFake
+from test_delta4_fixes import NoPositionFake
 
 from laserbeakd.daemon import job_motion_time_s, sync_extension_cap_s
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import T1_PRO_DICT
-from laserbeakd.transport import MAX_SYNC_EXTENSION_S, GrblStreamer, MotionModel
+from laserbeakd.transport import (
+    MAX_SYNC_EXTENSION_S,
+    GrblStreamer,
+    GrblTimeout,
+    HeadProgress,
+    MotionModel,
+    required_rate_mm_s,
+)
 
 F300_PLUS_F1_MICRO_SEGMENT = (
     "G21\n"
@@ -363,3 +371,129 @@ def test_extension_cap_does_not_ratchet_across_jobs_on_one_attachment(tmp_path):
     assert d._streamer.base_sync_extension_s == 60.0
     # the same attachment is still usable (no re-attach needed for the rule to hold)
     assert d._port == "FAKE0"
+
+
+# --------------------------------------------------------------------------- #
+# LBK-44 / D5-3 + D5-4: the F3 floor is documented; feed-only evidence is bounded
+# by the base cap, not the job-scaled one
+# --------------------------------------------------------------------------- #
+def test_the_feed_only_required_rate_floors_at_zero_not_at_f3():
+    # D5-3: the 0.05 mm/s floor is a hard cutoff for a POSITION-reporting board (F1/F2
+    # are treated as stopped). The feed-only heuristic of a no-position board has no
+    # floor: any reported feed at least half the commanded one counts.
+    assert required_rate_mm_s(1 / 60.0) == pytest.approx(0.05)  # F1: floored
+    assert required_rate_mm_s(2 / 60.0) == pytest.approx(0.05)  # F2: floored
+    assert required_rate_mm_s(3 / 60.0) == pytest.approx(0.05)  # F3 == the floor
+    assert required_rate_mm_s(5 / 60.0) == pytest.approx(0.05)
+    assert required_rate_mm_s(1 / 60.0, floor_mm_s=0.0) == pytest.approx((1 / 60.0) * 0.5)
+    # a compliant F1/F2 head is below the 0.05 mm/s floor -> not progress (documented)
+    f2 = HeadProgress()
+    f2.note((0.0, 0.0, 0.0), 0.0)
+    assert f2.note((2 / 60.0 * 0.2, 0.0, 0.0), 0.2, expected_rate_mm_s=2 / 60.0) is False
+    f3 = HeadProgress()
+    f3.note((0.0, 0.0, 0.0), 0.0)
+    assert f3.note((3 / 60.0 * 0.2, 0.0, 0.0), 0.2, expected_rate_mm_s=3 / 60.0) is True
+
+
+def test_feed_only_evidence_is_bounded_by_the_base_cap_not_the_job_cap():
+    # rev probe P7 streamer-level: a no-position board that reports FS:300 while parked
+    # on an F1 job counts as "progress" on every sample (the feed heuristic has no floor).
+    # The job-scaled cap (10 s here) must NOT extend that wait: the configured base cap
+    # (0.4 s) bounds it.
+    conn = NoPositionFake(
+        boot_noise=[], laser_sync=True, run_spindle=150, run_feed=300,
+        planner_time_scale=1000.0,
+    )
+    s = GrblStreamer(
+        conn, timeout=0.2, max_queued_motion_s=0.5, sync_margin_s=0.1,
+        sync_poll_s=0.02, max_sync_extension_s=0.4,
+    )
+    conn.reset_input_buffer()
+    assert s.base_sync_extension_s == 0.4
+    s.apply_sync_extension_cap(10.0)  # a job-scaled cap far above the base
+    assert s.max_sync_extension_s == 10.0 and s.base_sync_extension_s == 0.4
+    s.send_line("M5")
+    s.send_line("G1 F1")
+    s.send_line("G1 X2.000 Y0.000")  # 2 mm at F1 = 120 s queued (capped to the model budget)
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s.send_line("M5", status_observer=lambda st: None)
+    elapsed = time.monotonic() - t0
+    base = 0.2 + 0.5 + 0.1  # timeout + queued-motion budget + margin
+    assert elapsed >= base + 0.4 - 0.2, f"wait ended before the base cap: {elapsed:.2f}s"
+    assert elapsed < base + 0.4 + 1.0, (
+        f"feed-only wait ran to {elapsed:.2f}s (base {base:.2f} + base cap 0.4, job cap 10)"
+    )
+    assert b"?" in b"".join(conn.written)
+
+
+def test_parked_no_position_board_reporting_fs300_is_bounded_by_the_base_cap(tmp_path):
+    # rev probe P7 daemon-level: commanded F1, parked board reporting FS:300 with no
+    # position field. Every status sample counts as feed evidence, so the wait extends —
+    # but only to base + settled base cap, not to base + 2 x the job's motion time.
+    def tiny_profile(h):
+        prof = json.loads(json.dumps(T1_PRO_DICT))
+        prof["id"] = "tiny-bed"
+        prof["name"] = "Tiny bed"
+        prof["work_area"] = {"x": 10, "y": 10, "units": "mm", "origin": "bottom-left", "margin_mm": 0.5}
+        prof["min_feed_mm_per_min"] = 1000  # 20 mm bed -> 1.2 s profile floor
+        h.store.save_machine(MachineProfile.from_dict(prof))
+        h.store.set_active("tiny-bed")
+
+    gcode = (
+        "G21\nG90\nM5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F1\n"
+        "G1 X1.020 Y1.000\n"  # 0.02 mm at F1 = 1.2 s (+ the G0 rapid = ~1.29 s)
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=NoPositionFake,
+        fake_kwargs={
+            "laser_sync": True,
+            "run_spindle": 150,
+            "run_feed": 300,  # the parked board keeps reporting FS:300
+            "planner_time_scale": 2.0,  # the trailing M5 ok lands at ~2.6 s, never waited for
+        },
+        stream_timeout=0.3,
+        watchdog_interval=0.05,
+    )
+    tiny_profile(h)
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    d._streamer.sync_margin_s = 0.1
+    d._streamer.max_sync_extension_s = 0.25  # the configured base cap, scaled down
+    job = h.make_job(gcode=gcode)
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = h.mint("send", {"job_id": job.job_id})
+    t0 = time.monotonic()
+    d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    d.wait_for_job(timeout=20)
+    elapsed = time.monotonic() - t0
+
+    base = 0.3 + d._streamer.motion.max_queued_s + 0.1
+    job_cap = sync_extension_cap_s(
+        job_motion_time_s(gcode.splitlines(), MachineProfile.from_dict(T1_PRO_DICT)), 0.25
+    )
+    assert job_cap > 2.0, "the job-scaled cap is well above the base (pre-fix bound)"
+    assert d._streamer.max_sync_extension_s == pytest.approx(job_cap)
+    assert d._streamer.base_sync_extension_s == 0.25
+    assert elapsed >= base + 0.25 - 0.25
+    assert elapsed < base + 0.25 + 0.5, (
+        f"feed-only wait ran to {elapsed:.2f}s (base {base:.2f} + base cap 0.25, "
+        f"job cap {job_cap:.2f}; the fake's ok lands at ~2.6 s)"
+    )
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    assert result["lines_ok"] == 7 and result["lines_total"] == 8  # trailing M5 in flight
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "< timeout:" in ev, "the wait must end in the bounded ok-timeout"
+    assert "laser_on_no_motion" not in ev, "feed evidence counts as progress on this board"
+    assert b"!" in _written(h) and b"\x18" in _written(h)
+    assert b"?" in _written(h)
+    assert d._homed is False

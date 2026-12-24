@@ -890,7 +890,10 @@ class GrblStreamer:
         the absolute `min_progress_mm_s` only as a fallback when that feed is unknown)
         and never past `max_sync_extension_s` of total extension, so a slow job is
         not cut off but a silent, parked or creeping board still times out within the
-        bound. An abort clamp never extends it.
+        bound. LBK-44 / D5-4: feed-only evidence (a report with no position field) is a
+        ratio heuristic, not measured motion, so the job-scaled cap is not applied to it
+        — such a wait is only extended up to the configured base cap
+        (`base_sync_extension_s`, 60 s by default). An abort clamp never extends it.
         """
         line = line.strip()
         if not line:
@@ -914,6 +917,10 @@ class GrblStreamer:
         next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
         # LBK-32: hard ceiling on the total wait when motion evidence keeps extending it
         hard_deadline = deadline + self.max_sync_extension_s if poll_s > 0.0 else deadline
+        # LBK-44 / D5-4: ceiling for feed-only evidence (no position field in the report).
+        # That evidence is a ratio heuristic, not measured head motion, so the job-scaled
+        # cap is NOT applied to it: the configured base cap bounds it instead.
+        feed_only_deadline = deadline + self.base_sync_extension_s
         tracker = HeadProgress(self.min_progress_mm_s)
         clamped = False
         while time.monotonic() < deadline:
@@ -967,8 +974,12 @@ class GrblStreamer:
                 ) and not clamped and poll_s > 0.0:
                     # meaningful motion: the planner is really executing, so a legitimate
                     # slow move may outlast the queued-motion budget — capped in total by
-                    # hard_deadline (LBK-32)
-                    deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), hard_deadline)
+                    # hard_deadline (LBK-32); feed-only evidence is capped by the base cap
+                    # alone (LBK-44 / D5-4)
+                    ceiling = hard_deadline
+                    if status_position(st) is None:
+                        ceiling = min(ceiling, feed_only_deadline)
+                    deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), ceiling)
                 if status_observer is not None:
                     reason = status_observer(st)
                     if reason:

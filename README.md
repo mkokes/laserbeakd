@@ -161,18 +161,28 @@ a head that stops trips the rule, and so does a head far slower than commanded (
 F300 = 5 mm/s, observed 0.3 mm/s — the real creeping-head case). An absurdly slow command
 (F0.001 → ~1.7e-5 mm/s) floors at 0.05 mm/s = 3 mm/min, so the T1 Pro fork's clamped
 0.363 mm/s creep is far faster than commanded and completes normally — the 1 mm `F0.001`
-"parked-head" fixture is a very slow legitimate move, not a stall. A report with no
+"parked-head" fixture is a very slow legitimate move, not a stall. **That 0.05 mm/s floor
+is a hard cutoff at F3:** on a board that honours the feed it was given, F3 (0.05 mm/s)
+completes while F1 (0.0167 mm/s) and F2 (0.033 mm/s) are below the floor and are therefore
+treated as stopped — the in-wait rule trips `laser_on_no_motion` on a head that is really
+moving at that speed (both feeds are below the profile's `min_feed_mm_per_min` and are
+already warned about at `prepare_job`; a board that clamps such a feed, like the T1 Pro
+fork at ~0.363 mm/s, is far above the floor and completes). A report with no
 position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
 than stationary: the reported feed is used instead (at least half the commanded feed, or
 10 mm/min when the commanded feed is unknown), so a job at a real feed still completes
-while a zero-feed head still trips; on such a board the rule is only a feed heuristic (a
-board that reports a non-zero feed while parked would not trip it). The wait may run past
+while a zero-feed head still trips; on such a board the rule is only a feed heuristic — a
+board that reports a non-zero feed while parked would not trip it. The wait may run past
 the ceiling only while the controller reports such progress, and the total extension is
 capped per job at `max(60 s, 2 x the job's own commanded motion time)` — derived fresh for
 every job from the configured base cap (60 s; the per-job value is never fed back in, so a
 large job does not raise the cap for a following one on the same attachment). A 54 mm line
 at F30 (108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing"
-board still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
+board still times out within `stream_timeout` + 30 s + 1 s margin + that cap. The
+job-scaled cap is **not** applied to the feed-only evidence of a no-position board: that
+evidence is a ratio heuristic, not measured motion, so such a wait is bounded by the base
+cap alone — `stream_timeout` + 30 s + 1 s margin + 60 s ≈ 96 s even on a board that keeps
+reporting `FS:300` while parked on an F1 job.
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.
