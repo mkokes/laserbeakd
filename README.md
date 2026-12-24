@@ -131,9 +131,13 @@ lost") until the port is re-attached.
 
 The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
 for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
-beam on) until the planner has drained, so the wait for such a line is the base
-`stream_timeout` plus the estimated execution time of the motion already sent (segment
-time from the G-code geometry and feed). That estimate is capped at the larger of a full
+beam on) until the planner has drained, and it also withholds the `ok` of any line its
+16-block planner cannot buffer yet. So the wait for any line that still has motion queued
+behind it is the base `stream_timeout` plus the estimated execution time of that motion
+(segment time from the G-code geometry and feed); the planner-synced case is the one whose
+`ok` always waits for the whole planner to empty. A slow vector job of consecutive `G1`
+lines whose blocks are longer than `stream_timeout` (e.g. 2 mm at F20 = 6 s) therefore
+does not time out on a healthy burn. That estimate is capped at the larger of a full
 bed traversal at the profile's `min_feed_mm_per_min` and the job's own queued motion time
 at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling — so
 dead-board detection is bounded on every profile, and a legitimate slow-feed job is not
@@ -146,8 +150,12 @@ the beam on (a force-synced `G1 F300` acked after 2.115 s, of which only ~0.25 s
 motion) sits well below it, so a healthy burn has real headroom.
 Motion means *meaningful progress*: the head must advance by more than the reported
 position quantisation (0.005 mm) at **half the speed the job commanded** for the motion
-being waited on (the slowest G1 feed among the motion still queued, tracked by the
-streamer's motion model), clamped to `max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`.
+being waited on — the feed of the segment the head is executing now, i.e. the head of the
+streamer's queued-motion FIFO, which advances by wall time on every status sample as well
+as on each outbound line (the modal `F` of the in-flight G1 is the fallback) — clamped to
+`max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`. A slow segment queued *behind* a fast
+move therefore no longer lowers the bar for the fast move, and a mixed-feed wait
+(fast→slow or slow→fast) is judged against each segment's own feed at judgment time.
 It is not a fixed floor: a legitimate slow preset (F10…F27, honoured as requested since
 LBK-34) is measured
 against its own feed and completes, while the 0.5 mm/s ceiling keeps the LBK-32 bar for
@@ -157,16 +165,31 @@ a head that stops trips the rule, and so does a head far slower than commanded (
 F300 = 5 mm/s, observed 0.3 mm/s — the real creeping-head case). An absurdly slow command
 (F0.001 → ~1.7e-5 mm/s) floors at 0.05 mm/s = 3 mm/min, so the T1 Pro fork's clamped
 0.363 mm/s creep is far faster than commanded and completes normally — the 1 mm `F0.001`
-"parked-head" fixture is a very slow legitimate move, not a stall. A report with no
+"parked-head" fixture is a very slow legitimate move, not a stall. **That 0.05 mm/s floor
+is a hard cutoff at F3:** on a board that honours the feed it was given, F3 (0.05 mm/s)
+completes while F1 (0.0167 mm/s) and F2 (0.033 mm/s) are below the floor and are therefore
+treated as stopped — the in-wait rule trips `laser_on_no_motion` on a head that is really
+moving at that speed (both feeds are below the profile's `min_feed_mm_per_min` and are
+already warned about at `prepare_job`; a board that clamps such a feed, like the T1 Pro
+fork at ~0.363 mm/s, is far above the floor and completes). A report with no
 position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
-than stationary: the reported feed is used instead (at least half the commanded feed, or
-10 mm/min when the commanded feed is unknown), so a job at a real feed still completes
-while a zero-feed head still trips; on such a board the rule is only a feed heuristic (a
-board that reports a non-zero feed while parked would not trip it). The wait may run past
-the ceiling only while the controller reports such progress, and the total extension is
-capped at `max(60 s, 2 x the job's own commanded motion time)` — a 54 mm line at F30
-(108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing" board
-still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
+than stationary: the reported feed is used instead when plausible vs the commanded feed
+(`>= half the commanded feed` and `<= max(2x commanded feed, 0.05 mm/s)`, or `>= 10 mm/min`
+when the commanded feed is unknown), so an honest slow job still completes and keeps the
+job-scaled cap while a zero-feed head or an implausible parked report (e.g. `FS:300` on
+an `F1` job) still trips `laser_on_no_motion` at ~5 s; feed-only evidence with an unknown
+commanded feed stays bounded by the base cap alone (`stream_timeout` + 30 s + 1 s + 60 s ≈
+96 s). The wait may run past the ceiling only while the controller reports such progress,
+and the total extension is capped per job as a cumulative budget at `max(60 s, 2 x the
+job's own commanded motion time)` — derived fresh for every job from the configured base
+cap (60 s; the per-job value is never fed back in, so a large job does not raise the cap
+for a following one on the same attachment). A 54 mm line at F30 (108 s) is not truncated,
+yet a silent, parked, creeping or endlessly "advancing" board still times out within the
+job's budget. Note that extending every line with queued motion moves mid-job dead-board
+detection (a board that goes silent with beam off or no status reports) from a flat 5 s to
+`stream_timeout + min(backlog, max_queued_s) + 1 s` (28 s on the T1 Pro's 22 s budget, up
+to 36 s at the 30 s ceiling); with the beam on and status still reported (parked head),
+the in-wait rule still trips at 5 s.
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.

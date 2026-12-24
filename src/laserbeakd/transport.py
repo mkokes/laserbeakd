@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,10 +27,11 @@ MAX_QUEUED_MOTION_S = 30.0
 # 0.167..0.45 mm/s, honoured as requested since LBK-34) moves slower than the floor by
 # design, while the T1 Pro fork clamping `F0.001` to `FS 1.0` and crawling ~0.36 mm/s is
 # far FASTER than the feed the job actually asked for. The expected rate of the motion
-# being waited on is known from the streamer's MotionModel (the slowest laser-mode feed
-# among the motion still queued, falling back to the modal F of the in-flight G1, / 60);
-# the head is progressing when its observed rate is at least PROGRESS_FEED_FRACTION of that
-# expected rate (with the LBK-32 jitter tolerance), clamped:
+# being waited on is known from the streamer's MotionModel: the commanded feed of the
+# laser-mode segment the head is executing (the head of its queued-motion FIFO, LBK-42),
+# falling back to the modal F of the in-flight G1, / 60; the head is progressing when its
+# observed rate is at least PROGRESS_FEED_FRACTION of that expected rate (with the
+# LBK-32 jitter tolerance), clamped:
 #
 #   required_mm_s = max(MIN_PROGRESS_RATE_FLOOR_MM_S,
 #                       min(MIN_PROGRESS_RATE_MM_S, commanded_feed_mm_s * 0.5))
@@ -41,6 +43,9 @@ MAX_QUEUED_MOTION_S = 30.0
 # test — while a head that is far SLOWER than commanded (commanded F300 = 5 mm/s,
 # observed 0.3 mm/s) still fails the rate test and the no-motion timer runs.
 PROGRESS_FEED_FRACTION = 0.5
+# LBK-47: upper plausibility bound for feed-only evidence (no-position boards). A parked
+# board reporting e.g. FS:300 on an F1 job is > 2x the commanded feed and is rejected.
+FEED_PLAUSIBILITY_MAX_RATIO = 2.0
 # Lowest required rate (mm/s): 0.05 mm/s = 3 mm/min. Below this a head is effectively
 # stationary (a 1 mm move would take > 20 s), so it counts as no-motion even when the
 # command was F0.001 — while the fork's clamped 0.363 mm/s move is far above it.
@@ -94,7 +99,7 @@ class GrblDeviceError(GrblError):
 
 
 class GrblWaitAbort(GrblError):
-    """A watchdog rule tripped while waiting for the ok of a planner-synced line.
+    """A watchdog rule tripped while waiting for the ok of a line with queued motion.
 
     `reason` is the same reason string the between-line watchdog uses (`laser_on_no_motion`),
     so the caller runs the identical intervention (feed hold -> M5 -> soft reset).
@@ -323,12 +328,23 @@ def status_shows_motion(
         feed = status_feed_mm_per_min(st)
         if feed is None:
             return False
+        rate = feed / 60.0
         # feed-only evidence: a ratio heuristic (no position to measure a rate from), so
-        # no floor — any reported feed at least half the commanded one counts
+        # no floor — any reported feed at least half the commanded one counts, provided
+        # it is plausible against the commanded feed (<= 2x expected, LBK-47).
         required = required_rate_mm_s(
             expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
         )
-        return feed / 60.0 >= required
+        if rate < required:
+            return False
+        if expected_rate_mm_s is not None and expected_rate_mm_s > 0:
+            plausible_max = max(
+                expected_rate_mm_s * FEED_PLAUSIBILITY_MAX_RATIO,
+                MIN_PROGRESS_RATE_FLOOR_MM_S,
+            )
+            if rate > plausible_max:
+                return False
+        return True
     return progress.note(pos, now, expected_rate_mm_s=expected_rate_mm_s)
 
 
@@ -614,11 +630,14 @@ class MotionModel:
         # last reset — sizes the sync-wait extension cap so a long slow line is not
         # truncated while its head is really advancing (see job_motion_time_s).
         self.total_motion_s = 0.0
-        # LBK-40: slowest laser-mode (G1) feed among the motion still queued. The motion a
-        # wait is draining is what the head is executing: a fast `F` line after a slow one
-        # must not demand fast motion from the slow segments still in the planner. Cleared
-        # when the backlog drains (`_drain`) or on reset.
-        self._queued_min_feed: float | None = None
+        # LBK-40 / LBK-42: the commanded feed of every laser-mode (G1) segment still
+        # queued, in execution order: `(segment duration s, feed mm/min)`. The yardstick
+        # for "is the head moving" is the feed of the segment the head is executing NOW —
+        # the head of this FIFO — popped as `_drain` consumes its time. (LBK-40 took the
+        # min over the whole backlog, so one slow G1 segment lowered the bar for every
+        # later fast segment until the planner fully drained.) Cleared when the backlog
+        # drains (`_drain`) or on reset.
+        self._queued_segments: deque[tuple[float, float]] = deque()
         self.pos: tuple[float, float] = (0.0, 0.0)
         self.feed_mm_per_min: float | None = None
         self.motion_mode = "G0"  # GRBL's power-on modal state
@@ -629,29 +648,47 @@ class MotionModel:
         dt = now - self._at
         if dt > 0:
             self.backlog_s = max(0.0, self.backlog_s - dt)
+            self._advance_queue(dt)
         self._at = now
-        if self.backlog_s <= 0.0:
-            self._queued_min_feed = None
+
+    def _advance_queue(self, dt: float) -> None:
+        """Consume `dt` seconds of queued motion: pop finished segments (LBK-42)."""
+        while dt > 0.0 and self._queued_segments:
+            seg_s, feed = self._queued_segments[0]
+            if seg_s <= dt:
+                dt -= seg_s
+                self._queued_segments.popleft()
+            else:
+                self._queued_segments[0] = (seg_s - dt, feed)
+                dt = 0.0
 
     def remaining(self, now: float | None = None) -> float:
         """Estimated queued motion still to execute (seconds, capped)."""
         self._drain(time.monotonic() if now is None else now)
         return min(self.backlog_s, self.max_queued_s)
 
-    def expected_feed_mm_per_min(self) -> float | None:
-        """Expected feed (mm/min) of the motion a wait is draining (LBK-40).
+    def expected_feed_mm_per_min(self, now: float | None = None) -> float | None:
+        """Expected feed (mm/min) of the motion a wait is draining (LBK-40 / LBK-42 / LBK-46).
 
-        The slowest laser-mode (G1) feed among the motion still queued, so the yardstick
-        follows the segments the head is actually executing (a fast `F` line sent while a
-        slow segment is still in the planner does not demand fast motion). When nothing is
-        queued yet it falls back to the modal `F` of the in-flight G1. None when there is
-        no commanded feed to compare against — G1 with no `F` word yet, or a lone G0: the
-        reported `FS` of a rapid is the modal feed setting rather than the rapid rate, so
-        demanding rapid speed there would misjudge a healthy head, and the caller's
-        absolute fallback rate covers it.
+        The commanded feed of the laser-mode (G1) segment the head is executing now —
+        the head of the queued-motion FIFO — so the yardstick follows the segment at the
+        head of the planner, not the slowest segment somewhere behind it. A fast `F` line
+        sent while a slow segment is still executing does not demand fast motion, and a
+        slow segment queued behind a fast one no longer lowers the bar for the fast move
+        (nor for the rest of the drain window). When nothing is queued the modal `F` of
+        the in-flight G1 applies. None when there is no commanded feed to compare against
+        — G1 with no `F` word yet, or a lone G0: the reported `FS` of a rapid is the modal
+        feed setting rather than the rapid rate, so demanding rapid speed there would
+        misjudge a healthy head, and the caller's absolute fallback rate covers it.
+
+        When `now` is given, advances the FIFO by wall time first so a planner-synced
+        wait spanning a feed change (fast->slow or slow->fast) judges the head against
+        the segment it is executing at judgment time (LBK-46).
         """
-        if self._queued_min_feed is not None:
-            return self._queued_min_feed
+        if now is not None:
+            self._drain(now)
+        if self._queued_segments:
+            return self._queued_segments[0][1]
         if self.motion_mode == "G0":
             return None
         return self.feed_mm_per_min
@@ -661,7 +698,7 @@ class MotionModel:
         self.backlog_s = 0.0
         self._at = time.monotonic()
         self.total_motion_s = 0.0
-        self._queued_min_feed = None
+        self._queued_segments.clear()
         self.pos = (0.0, 0.0)
         self.feed_mm_per_min = None
         self.motion_mode = "G0"
@@ -734,11 +771,9 @@ class MotionModel:
                 self.total_motion_s += seg_s
                 self.backlog_s = min(self.max_queued_s, self.backlog_s + seg_s)
                 if self.motion_mode == "G1":
-                    self._queued_min_feed = (
-                        feed
-                        if self._queued_min_feed is None
-                        else min(self._queued_min_feed, feed)
-                    )
+                    # LBK-42: queue the segment's own feed; the yardstick is the head of
+                    # this FIFO (the segment the head is executing), not the backlog min
+                    self._queued_segments.append((seg_s, feed))
         return sync
 
 
@@ -768,10 +803,16 @@ class GrblStreamer:
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
         # LBK-27: how often the extended (motion-aware) ok-wait polls `?` to keep the
-        # beam-on/no-motion rule alive while it waits for a planner-synced `ok`
+        # beam-on/no-motion rule alive while it waits for an `ok` whose motion is queued
         self.sync_poll_s = float(sync_poll_s)
-        # LBK-32: total extension cap + the rate that counts as real head motion
-        self.max_sync_extension_s = max(0.0, float(max_sync_extension_s))
+        # LBK-32: total extension cap + the rate that counts as real head motion.
+        # LBK-43: the configured base cap is kept apart from the per-job derived cap
+        # (`max_sync_extension_s`), so a big job's cap cannot ratchet for later jobs on
+        # the same attachment. Setting `max_sync_extension_s` configures the base.
+        self._base_sync_extension_s = max(0.0, float(max_sync_extension_s))
+        self._max_sync_extension_s = self._base_sync_extension_s
+        # LBK-48 / D6-5: cumulative extension budget spent across the current job
+        self._job_extension_used_s = 0.0
         self.min_progress_mm_s = float(min_progress_mm_s)
         # LBK-33: unparseable status reports seen (total) / in a row (current streak)
         self.malformed_status = 0
@@ -788,17 +829,49 @@ class GrblStreamer:
         self._reset_at: float | None = None
 
     # --- low level ---
-    def expected_rate_mm_s(self) -> float | None:
-        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40).
+    @property
+    def max_sync_extension_s(self) -> float:
+        """Total extension cap (s) of the ok-wait currently applied (LBK-32 / LBK-43)."""
+        return self._max_sync_extension_s
 
-        The modal feed of the motion most recently queued (MotionModel) converted to
-        mm/s; the progress rule is relative to it, so a legitimate slow job is measured
-        against its own commanded feed and a creep is judged against the feed it was
-        told to run at. None when there is no motion model or no feed is known yet.
+    @max_sync_extension_s.setter
+    def max_sync_extension_s(self, value: float) -> None:
+        # A configured cap is the BASE: the per-job cap is derived from it anew for every
+        # job (`apply_sync_extension_cap`), never from a previously derived value.
+        base = max(0.0, float(value))
+        self._base_sync_extension_s = base
+        self._max_sync_extension_s = base
+        self._job_extension_used_s = 0.0
+
+    @property
+    def base_sync_extension_s(self) -> float:
+        """The configured (base) extension cap the per-job cap is derived from (LBK-43)."""
+        return self._base_sync_extension_s
+
+    def apply_sync_extension_cap(self, cap_s: float) -> float:
+        """Apply a per-job derived extension cap: `max(configured base, cap_s)` (LBK-43).
+
+        The base is never overwritten by the derived value, so a big job's cap cannot
+        raise the cap of a later job on the same attachment (re-attach creates a new
+        streamer and a fresh base).
+        """
+        self._max_sync_extension_s = max(self._base_sync_extension_s, float(cap_s))
+        self._job_extension_used_s = 0.0
+        return self._max_sync_extension_s
+
+    def expected_rate_mm_s(self, now: float | None = None) -> float | None:
+        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42/46).
+
+        The commanded feed of the segment the head is executing (MotionModel head of the
+        queued-motion FIFO, modal F of the in-flight G1 as fallback) converted to mm/s;
+        advances the FIFO to `now` (default current monotonic time) so a planner-synced
+        wait spanning a feed change tracks the segment executing at judgment time.
         """
         if self.motion is None:
             return None
-        feed = self.motion.expected_feed_mm_per_min()
+        feed = self.motion.expected_feed_mm_per_min(
+            time.monotonic() if now is None else now
+        )
         if feed is None or feed <= 0:
             return None
         return feed / 60.0
@@ -822,7 +895,12 @@ class GrblStreamer:
         The ok-wait is motion-aware: a laser-mode planner-synced line (`M3`/`M4`/`M5`,
         S change, G0<->G1 switch with the beam on) is acknowledged only once the planner
         has drained, so its wait adds the estimated queued motion time to the base
-        timeout. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
+        timeout. LBK-45 / D5-7: the same extended wait applies to ANY line that still has
+        queued motion behind it — GRBL withholds the `ok` of a line its 16-block planner
+        cannot buffer yet, so a slow vector job of consecutive G1 lines whose blocks are
+        longer than `stream_timeout` would otherwise time out on a healthy burn; the
+        planner-synced case is the subset whose `ok` is always withheld until the planner
+        empties. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
 
         LBK-27: during the extended wait the streamer polls `?` every `sync_poll_s` and
         parses the `<...>` reports interleaved with the still-withheld `ok`. This loop is
@@ -837,7 +915,10 @@ class GrblStreamer:
         the absolute `min_progress_mm_s` only as a fallback when that feed is unknown)
         and never past `max_sync_extension_s` of total extension, so a slow job is
         not cut off but a silent, parked or creeping board still times out within the
-        bound. An abort clamp never extends it.
+        bound. LBK-44 / D5-4: feed-only evidence (a report with no position field) is a
+        ratio heuristic, not measured motion, so the job-scaled cap is not applied to it
+        — such a wait is only extended up to the configured base cap
+        (`base_sync_extension_s`, 60 s by default). An abort clamp never extends it.
         """
         line = line.strip()
         if not line:
@@ -848,87 +929,118 @@ class GrblStreamer:
         self._malformed_run = 0
         sync = self.motion is not None and self.motion.note(line, now)
         extra = 0.0
-        if sync and allow_sync_wait:
-            extra = self.motion.remaining(now) + self.sync_margin_s
+        if allow_sync_wait and self.motion is not None:
+            # LBK-45 / D5-7: motion-aware for any line whose motion is still queued, not
+            # only for planner-synced ones — GRBL withholds the ok of a line it cannot
+            # buffer yet (full 16-block planner), so a slow vector job of consecutive G1
+            # lines with blocks longer than stream_timeout would otherwise time out on a
+            # healthy burn. A planner-synced line is the subset whose ok always waits for
+            # the whole planner to drain (extra = margin even with nothing queued).
+            queued = self.motion.remaining(now)
+            if sync or queued > 0.0:
+                extra = queued + self.sync_margin_s
         self._write((line + self.line_ending).encode("ascii"))
         start = time.monotonic()
         deadline = start + self.timeout + extra
         reset_gen = self._reset_generation
         messages: list[str] = []
         # Poll `?` only inside an extended (motion-aware) wait and only when the caller
-        # gave us an observer: flat waits and safety interventions never poll.
+        # gave us an observer: flat waits and safety interventions never poll. LBK-45:
+        # "extended" now covers any line with queued motion, so the beam-on/no-motion
+        # rule also guards a slow vector line whose ok is withheld by a full planner.
         poll_s = self.sync_poll_s if (status_observer is not None and extra > 0.0) else 0.0
         next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
-        # LBK-32: hard ceiling on the total wait when motion evidence keeps extending it
-        hard_deadline = deadline + self.max_sync_extension_s if poll_s > 0.0 else deadline
+        # LBK-32 / LBK-48 (D6-5): hard ceiling on the total wait when motion evidence keeps
+        # extending it, bounded by the remaining per-job extension budget.
+        initial_deadline = deadline
+        remaining_budget = max(0.0, self._max_sync_extension_s - self._job_extension_used_s)
+        hard_deadline = deadline + remaining_budget if poll_s > 0.0 else deadline
+        # LBK-44 / D5-4: ceiling for feed-only evidence (no position field in the report).
+        # That evidence is a ratio heuristic, not measured head motion, so the job-scaled
+        # cap is NOT applied to it: the configured base cap bounds it instead.
+        feed_only_deadline = deadline + self.base_sync_extension_s
         tracker = HeadProgress(self.min_progress_mm_s)
         clamped = False
-        while time.monotonic() < deadline:
-            if self._reset_generation != reset_gen and self._reset_at is not None:
-                # an abort or a watchdog soft reset lands while we wait (LBK-21 / LBK-31a):
-                # only allow a short grace for the reset's own `ok`, then give the caller
-                # a bounded timeout instead of holding the worker to the motion budget
-                deadline = min(deadline, self._reset_at + self.abort_grace_s)
-                hard_deadline = min(hard_deadline, deadline)
-                reset_gen = self._reset_generation
-                clamped = True
-                next_poll = None
-            if next_poll is not None and time.monotonic() >= next_poll:
-                next_poll = time.monotonic() + poll_s
-                try:
-                    self._write(b"?")
-                except OSError:
+        try:
+            while time.monotonic() < deadline:
+                if self._reset_generation != reset_gen and self._reset_at is not None:
+                    # an abort or a watchdog soft reset lands while we wait (LBK-21 / LBK-31a):
+                    # only allow a short grace for the reset's own `ok`, then give the caller
+                    # a bounded timeout instead of holding the worker to the motion budget
+                    deadline = min(deadline, self._reset_at + self.abort_grace_s)
+                    hard_deadline = min(hard_deadline, deadline)
+                    reset_gen = self._reset_generation
+                    clamped = True
                     next_poll = None
-            ln = self._read_line()
-            if not ln:
-                time.sleep(0.005)
-                continue
-            kind, payload = classify_line(ln)
-            if kind == "ok":
-                return {"line": line, "ok": True, "status": "ok", "messages": messages}
-            if kind == "error":
-                raise GrblDeviceError(f"{line!r} -> error:{payload}")
-            if kind == "alarm":
-                raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
-            if kind == "status":
-                try:
-                    st = parse_status(ln)
-                except (TypeError, ValueError) as e:
-                    # LBK-33: a garbled report is a failed sample — never let the parse
-                    # error escape the read loop and kill the stream worker. A run of
-                    # them means the status channel itself is broken: fail closed.
-                    self.malformed_status += 1
-                    self._malformed_run += 1
-                    self.messages.append(ln)
-                    if self._malformed_run >= MAX_MALFORMED_STATUS:
-                        raise GrblDeviceError(
-                            f"{line!r} -> unparseable status report {ln!r}: {e}"
-                        ) from e
+                if next_poll is not None and time.monotonic() >= next_poll:
+                    next_poll = time.monotonic() + poll_s
+                    try:
+                        self._write(b"?")
+                    except OSError:
+                        next_poll = None
+                ln = self._read_line()
+                if not ln:
+                    time.sleep(0.005)
                     continue
-                self._malformed_run = 0
-                self.last_status = st
-                now = time.monotonic()
-                # LBK-40: judge progress against the feed this wait is draining for
-                if status_shows_motion(
-                    st, tracker, now, expected_rate_mm_s=self.expected_rate_mm_s()
-                ) and not clamped and poll_s > 0.0:
-                    # meaningful motion: the planner is really executing, so a legitimate
-                    # slow move may outlast the queued-motion budget — capped in total by
-                    # hard_deadline (LBK-32)
-                    deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), hard_deadline)
-                if status_observer is not None:
-                    reason = status_observer(st)
-                    if reason:
-                        raise GrblWaitAbort(reason)
-                continue
-            if kind == "info":
-                self.messages.append(ln)
-                messages.append(ln)
-            elif kind == "banner":
-                continue
-            else:
-                messages.append(ln)
-        raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
+                kind, payload = classify_line(ln)
+                if kind == "ok":
+                    return {"line": line, "ok": True, "status": "ok", "messages": messages}
+                if kind == "error":
+                    raise GrblDeviceError(f"{line!r} -> error:{payload}")
+                if kind == "alarm":
+                    raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
+                if kind == "status":
+                    try:
+                        st = parse_status(ln)
+                    except (TypeError, ValueError) as e:
+                        # LBK-33: a garbled report is a failed sample — never let the parse
+                        # error escape the read loop and kill the stream worker. A run of
+                        # them means the status channel itself is broken: fail closed.
+                        self.malformed_status += 1
+                        self._malformed_run += 1
+                        self.messages.append(ln)
+                        if self._malformed_run >= MAX_MALFORMED_STATUS:
+                            raise GrblDeviceError(
+                                f"{line!r} -> unparseable status report {ln!r}: {e}"
+                            ) from e
+                        continue
+                    self._malformed_run = 0
+                    self.last_status = st
+                    now = time.monotonic()
+                    expected = self.expected_rate_mm_s(now)
+                    # LBK-40 / LBK-46: judge progress against the segment executing at `now`
+                    if status_shows_motion(
+                        st, tracker, now, expected_rate_mm_s=expected
+                    ) and not clamped and poll_s > 0.0:
+                        # meaningful motion: the planner is really executing, so a legitimate
+                        # slow move may outlast the queued-motion budget — capped in total by
+                        # hard_deadline (LBK-32). Plausible feed-only evidence keeps the
+                        # job-scaled cap (LBK-47); unknown-feed feed-only evidence stays
+                        # bounded by the base cap alone (LBK-44 / D5-4).
+                        ceiling = hard_deadline
+                        if status_position(st) is None and (expected is None or expected <= 0):
+                            ceiling = min(ceiling, feed_only_deadline)
+                        deadline = min(
+                            max(deadline, now + self.timeout + self.sync_margin_s), ceiling
+                        )
+                    if status_observer is not None:
+                        reason = status_observer(st)
+                        if reason:
+                            raise GrblWaitAbort(reason)
+                    continue
+                if kind == "info":
+                    self.messages.append(ln)
+                    messages.append(ln)
+                elif kind == "banner":
+                    continue
+                else:
+                    messages.append(ln)
+            raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
+        finally:
+            if deadline > initial_deadline:
+                self._job_extension_used_s += max(
+                    0.0, min(time.monotonic(), deadline) - initial_deadline
+                )
 
     def stream(
         self,
@@ -989,6 +1101,7 @@ class GrblStreamer:
             self._reset_generation += 1
             self._reset_at = time.monotonic()
         self._write(b"\x18")
+        self._job_extension_used_s = 0.0
         if self.motion is not None:
             self.motion.reset()
 

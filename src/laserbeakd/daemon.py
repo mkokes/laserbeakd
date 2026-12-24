@@ -412,19 +412,21 @@ def job_motion_time_s(lines: Iterable[str], profile: MachineProfile) -> float:
     return _job_motion_model(lines, profile).total_motion_s
 
 
-def sync_extension_cap_s(job_motion_s: float, current_s: float = MAX_SYNC_EXTENSION_S) -> float:
-    """Total sync-wait extension cap (s) for a job (LBK-40 / D4-2).
+def sync_extension_cap_s(job_motion_s: float, base_s: float = MAX_SYNC_EXTENSION_S) -> float:
+    """Total sync-wait extension cap (s) for one job (LBK-40 / D4-2 / LBK-43).
 
-    `max(current_s, 2 x the job's own commanded motion time)` — the default `current_s` is
-    `MAX_SYNC_EXTENSION_S` (60 s). The old flat 60 s truncated a genuinely progressing slow
-    line (54 mm at F30 = 108 s against a 36 s base + 60 s cap); a job whose own motion
-    needs longer raises the cap, a shorter one keeps whatever the caller configured (a
-    tighter test/operator cap is never widened past 2x the job's motion). The cap scales
-    with the G-code, never with the controller's behaviour, so the worst-case wait for a
-    synced line stays bounded (stream_timeout + budget + margin + cap) while a head that
-    really reports progress gets the time its own motion needs.
+    `max(base_s, 2 x the job's own commanded motion time)` — `base_s` is the CONFIGURED
+    base cap (the default is `MAX_SYNC_EXTENSION_S` = 60 s, a tighter operator/test cap is
+    never widened past 2x the job's motion), never a cap derived for an earlier job. The
+    old flat 60 s truncated a genuinely progressing slow line (54 mm at F30 = 108 s
+    against a 36 s base + 60 s cap); a job whose own motion needs longer raises the cap,
+    and the next job is derived from the base again (no ratchet across jobs on one
+    attachment). The cap scales with the G-code, never with the controller's behaviour,
+    so the worst-case wait for a synced line stays bounded (stream_timeout + budget +
+    margin + cap) while a head that really reports progress gets the time its own motion
+    needs.
     """
-    return max(float(current_s), 2.0 * max(0.0, float(job_motion_s)))
+    return max(float(base_s), 2.0 * max(0.0, float(job_motion_s)))
 
 
 def _job_motion_model(lines: Iterable[str], profile: MachineProfile) -> MotionModel:
@@ -1374,13 +1376,20 @@ class Daemon:
             # actual feeds (floored by the profile bed traversal, ceilinged absolutely),
             # so a legitimate job slower than min_feed_mm_per_min is not timed out.
             if self._streamer is not None and self._streamer.motion is not None:
+                # LBK-48 / D6-3: reset MotionModel at job start so a previous job's tail
+                # cannot carry over into the new job's FIFO or modal state.
+                self._streamer.motion.reset()
                 self._streamer.motion.max_queued_s = queued_motion_budget_s(profile, lines)
-                # LBK-40 / D4-2: the sync-wait extension cap scales with the job's own
-                # commanded motion so a long slow line is not truncated while the head is
-                # really advancing (never lowers a tighter cap a caller set explicitly)
-                self._streamer.max_sync_extension_s = sync_extension_cap_s(
-                    job_motion_time_s(lines, profile),
-                    self._streamer.max_sync_extension_s,
+                # LBK-40 / D4-2 / LBK-43: the sync-wait extension cap scales with the job's
+                # own commanded motion so a long slow line is not truncated while the head
+                # is really advancing. Derived per job from the CONFIGURED base cap — the
+                # previous job's derived cap is never an input, so a big job cannot raise
+                # the cap for a later one on the same attachment.
+                self._streamer.apply_sync_extension_cap(
+                    sync_extension_cap_s(
+                        job_motion_time_s(lines, profile),
+                        self._streamer.base_sync_extension_s,
+                    )
                 )
             self._aborted = False
             self._watchdog_reason = None
@@ -1510,8 +1519,9 @@ class Daemon:
         """Apply the beam-on / no-motion rule to one controller status sample.
 
         Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
-        means the same thing whether the daemon is between lines or waiting for a
-        planner-synced `ok`. Returns (reason, moved).
+        means the same thing whether the daemon is between lines or waiting for an
+        extended (motion-aware) `ok` — LBK-45: any line with queued motion, not only a
+        planner-synced one. Returns (reason, moved).
 
         LBK-32: `moved` is positive evidence of *meaningful* progress — the head advanced
         by at least `MIN_PROGRESS_DISPLACEMENT_MM` and at a sufficient rate since the last
@@ -1593,7 +1603,7 @@ class Daemon:
             return None
         self._last_machine_status = st
         reason, _moved = self._note_watchdog_status(
-            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s()
+            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s(now)
         )
         return reason
 
@@ -1611,12 +1621,14 @@ class Daemon:
         """
 
         def observe(st: dict[str, Any]) -> str | None:
+            now = time.monotonic()
             self._last_machine_status = st
             reason, _moved = self._note_watchdog_status(
                 st,
                 wd_state,
+                now,
                 no_motion_s=self.in_wait_no_motion_s,
-                expected_rate_mm_s=streamer.expected_rate_mm_s(),
+                expected_rate_mm_s=streamer.expected_rate_mm_s(now),
             )
             return reason
 

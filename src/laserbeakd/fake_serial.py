@@ -56,6 +56,7 @@ class FakeGrblSerial:
         banner_on_nudge: bool = True,
         reset_ok: bool = False,
         planner_time_scale: float = 1.0,
+        planner_blocks: int | None = None,
     ):
         self.banner = banner
         self.producer = producer
@@ -93,6 +94,13 @@ class FakeGrblSerial:
         self.reset_ok = reset_ok
         # test-only: compress/slow the planner drain time without changing the gcode
         self.planner_time_scale = float(planner_time_scale)
+        # GRBL 1.1 has a 16-block planner. When `planner_blocks` is set the fake models
+        # the buffer: a line whose block does not fit withholds its `ok` until the block
+        # at the head of the planner has finished and freed a slot (LBK-45). Each block's
+        # duration is kept in `planner_time_scale`-compressed seconds.
+        self.planner_blocks = planner_blocks
+        self._blocks: deque[float] = deque()
+        self._blocks_at = time.monotonic()
         # planner / modal model (only meaningful when laser_sync models firmware sync)
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
@@ -126,6 +134,7 @@ class FakeGrblSerial:
                 # the planner drained: the withheld `ok` is released now (status lines
                 # queued in the meantime are answered immediately, like real GRBL)
                 self._pending_ok_at = None
+                self._drain_blocks()
                 self._out.append("ok")
             pending = bool(self._out)
         if pending and self.reply_delay:
@@ -191,6 +200,8 @@ class FakeGrblSerial:
         self.state = "Idle"
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
+        self._blocks.clear()
+        self._blocks_at = time.monotonic()
         self._pending_ok_at = None
         self._pos = (0.0, 0.0)
         self._feed = None
@@ -240,11 +251,40 @@ class FakeGrblSerial:
             self._pos = (x, y)
             feed = self.rapid_feed if self._motion_mode == "G0" else (self._feed or 0.0)
             if dist > 0 and feed > 0:
-                self._planner_s = min(60.0, self._planner_s + dist * 60.0 / feed)
+                dur = dist * 60.0 / feed
+                self._planner_s = min(60.0, self._planner_s + dur)
+                if self.planner_blocks is not None:
+                    self._drain_blocks()
+                    self._blocks.append(dur * self.planner_time_scale)
         return sync
 
+    def _drain_blocks(self) -> None:
+        """Pop the planner blocks that have finished executing (LBK-45)."""
+        now = time.monotonic()
+        dt = max(0.0, now - self._blocks_at)
+        self._blocks_at = now
+        while dt > 0.0 and self._blocks:
+            if self._blocks[0] <= dt:
+                dt -= self._blocks[0]
+                self._blocks.popleft()
+            else:
+                self._blocks[0] -= dt
+                dt = 0.0
+
     def _emit_ok(self, sync: bool) -> None:
-        if sync and self.laser_sync:
+        if self.laser_sync and self.planner_blocks is not None:
+            # LBK-48 / D6-6: unified block-buffer model when planner_blocks is set.
+            # Real GRBL 1.1's 16-block ring buffer holds 15 queued + 1 executing (16th
+            # block blocks if 16 are already buffered; >= planner_blocks after append).
+            self._drain_blocks()
+            if sync:
+                if self._blocks:
+                    self._pending_ok_at = time.monotonic() + sum(self._blocks)
+                    return
+            elif len(self._blocks) >= self.planner_blocks:
+                self._pending_ok_at = time.monotonic() + self._blocks[0]
+                return
+        elif sync and self.laser_sync:
             self._drain_planner()
             if self._planner_s > 0:
                 # ok is withheld until the planner drains; realtime `?` status reports are
@@ -301,6 +341,8 @@ class FakeGrblSerial:
             self.state = "Idle"
             self._planner_s = 0.0
             self._planner_at = time.monotonic()
+            self._blocks.clear()
+            self._blocks_at = time.monotonic()
             self._pos = (0.0, 0.0)
             self._emit("[MSG:Home]")
         elif cmd.startswith("$") and "=" in cmd:
