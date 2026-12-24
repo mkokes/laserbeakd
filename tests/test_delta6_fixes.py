@@ -18,8 +18,11 @@ import time
 import pytest
 from test_delta2_fixes import Harness, MovingFake
 
+from laserbeakd.daemon import job_motion_time_s, sync_extension_cap_s
 from laserbeakd.fake_serial import FakeGrblSerial
-from laserbeakd.transport import GrblStreamer, MotionModel
+from laserbeakd.profiles import MachineProfile
+from laserbeakd.store import T1_PRO_DICT
+from laserbeakd.transport import MAX_SYNC_EXTENSION_S, GrblStreamer, MotionModel
 
 F300_PLUS_F1_MICRO_SEGMENT = (
     "G21\n"
@@ -290,3 +293,73 @@ def test_mixed_feed_job_completes_on_a_head_at_the_commanded_feeds(tmp_path):
     ev = job.evidence_path.read_text(encoding="utf-8")
     assert "# watchdog" not in ev and "laser_on_no_motion" not in ev
     assert d._homed is True
+
+
+# --------------------------------------------------------------------------- #
+# LBK-43 / D5-2: the extension cap is derived per job from the configured base
+# --------------------------------------------------------------------------- #
+def test_sync_extension_cap_is_derived_from_the_base_not_the_last_job():
+    conn = FakeGrblSerial(boot_noise=[], laser_sync=True)
+    s = GrblStreamer(conn, timeout=0.1, max_sync_extension_s=0.5)
+    assert s.base_sync_extension_s == 0.5 and s.max_sync_extension_s == 0.5
+    assert s.apply_sync_extension_cap(4.0) == 4.0  # max(base 0.5, 4.0)
+    assert s.base_sync_extension_s == 0.5, "the derived cap must never become the base"
+    assert s.apply_sync_extension_cap(1.0) == 1.0, "a later job is derived from the base"
+    assert s.apply_sync_extension_cap(0.2) == 0.5, "the configured base is the floor"
+    # setting the cap is configuring the base (an operator/test knob)
+    s.max_sync_extension_s = 2.0
+    assert s.base_sync_extension_s == 2.0 and s.max_sync_extension_s == 2.0
+
+
+def test_extension_cap_does_not_ratchet_across_jobs_on_one_attachment(tmp_path):
+    # rev probe P5: the cap took max() with the previously derived value, so a 109 s job
+    # left a 218 s cap for every later (even 1 s) job until re-attach.
+    h = Harness(tmp_path, stream_timeout=0.3, watchdog_interval=0.05)
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    assert d._streamer.base_sync_extension_s == MAX_SYNC_EXTENSION_S == 60.0
+
+    big = (
+        "G21\nG90\nM5\nM3 S150\n"
+        "G1 F30\n"
+        "G1 X54.000 Y1.000\n"  # 54 mm at F30 = 108 s of commanded motion
+        "M5\n"
+    )
+    small = (
+        "G21\nG90\nM5\nG0 X1.000 Y1.000\nM3 S150\n"
+        "G1 F60\n"
+        "G1 X2.000 Y1.000\n"  # 1 mm at F60 = 1.0 s (+ the G0 rapid = ~1.09 s)
+        "M5\n"
+    )
+
+    def run(gcode, slug):
+        job = h.make_job(gcode=gcode, slug=slug)
+        d.handle(s, "arm_job", {"job_id": job.job_id})
+        token = h.mint("send", {"job_id": job.job_id})
+        d.handle(s, "send", {"job_id": job.job_id, "token": token})
+        assert d.wait_for_job(timeout=15) is True
+        assert d._last_job["state"] == "done", f"{slug} did not complete: {d._last_job}"
+        return job
+
+    prof = MachineProfile.from_dict(T1_PRO_DICT)
+    big_motion = job_motion_time_s(big.splitlines(), prof)
+    run(big, "big")
+    assert big_motion == pytest.approx(108.0, abs=6.0)
+    assert d._streamer.max_sync_extension_s == pytest.approx(2.0 * big_motion, rel=1e-3)
+    assert d._streamer.max_sync_extension_s > 200.0
+    assert d._streamer.base_sync_extension_s == 60.0, "the base cap must not be ratcheted"
+
+    small_motion = job_motion_time_s(small.splitlines(), prof)
+    run(small, "small")
+    assert small_motion == pytest.approx(1.09, abs=0.05)
+    assert d._streamer.max_sync_extension_s == pytest.approx(60.0), (
+        "the 1.1 s job must get max(base 60, 2 x 1.1), not the 218 s the big job derived"
+    )
+    assert d._streamer.max_sync_extension_s == pytest.approx(
+        sync_extension_cap_s(small_motion, MAX_SYNC_EXTENSION_S)
+    )
+    assert d._streamer.base_sync_extension_s == 60.0
+    # the same attachment is still usable (no re-attach needed for the rule to hold)
+    assert d._port == "FAKE0"

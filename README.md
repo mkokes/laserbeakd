@@ -168,9 +168,11 @@ than stationary: the reported feed is used instead (at least half the commanded 
 while a zero-feed head still trips; on such a board the rule is only a feed heuristic (a
 board that reports a non-zero feed while parked would not trip it). The wait may run past
 the ceiling only while the controller reports such progress, and the total extension is
-capped at `max(60 s, 2 x the job's own commanded motion time)` — a 54 mm line at F30
-(108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing" board
-still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
+capped per job at `max(60 s, 2 x the job's own commanded motion time)` — derived fresh for
+every job from the configured base cap (60 s; the per-job value is never fed back in, so a
+large job does not raise the cap for a following one on the same attachment). A 54 mm line
+at F30 (108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing"
+board still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.

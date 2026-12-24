@@ -790,8 +790,12 @@ class GrblStreamer:
         # LBK-27: how often the extended (motion-aware) ok-wait polls `?` to keep the
         # beam-on/no-motion rule alive while it waits for a planner-synced `ok`
         self.sync_poll_s = float(sync_poll_s)
-        # LBK-32: total extension cap + the rate that counts as real head motion
-        self.max_sync_extension_s = max(0.0, float(max_sync_extension_s))
+        # LBK-32: total extension cap + the rate that counts as real head motion.
+        # LBK-43: the configured base cap is kept apart from the per-job derived cap
+        # (`max_sync_extension_s`), so a big job's cap cannot ratchet for later jobs on
+        # the same attachment. Setting `max_sync_extension_s` configures the base.
+        self._base_sync_extension_s = max(0.0, float(max_sync_extension_s))
+        self._max_sync_extension_s = self._base_sync_extension_s
         self.min_progress_mm_s = float(min_progress_mm_s)
         # LBK-33: unparseable status reports seen (total) / in a row (current streak)
         self.malformed_status = 0
@@ -808,6 +812,34 @@ class GrblStreamer:
         self._reset_at: float | None = None
 
     # --- low level ---
+    @property
+    def max_sync_extension_s(self) -> float:
+        """Total extension cap (s) of the ok-wait currently applied (LBK-32 / LBK-43)."""
+        return self._max_sync_extension_s
+
+    @max_sync_extension_s.setter
+    def max_sync_extension_s(self, value: float) -> None:
+        # A configured cap is the BASE: the per-job cap is derived from it anew for every
+        # job (`apply_sync_extension_cap`), never from a previously derived value.
+        base = max(0.0, float(value))
+        self._base_sync_extension_s = base
+        self._max_sync_extension_s = base
+
+    @property
+    def base_sync_extension_s(self) -> float:
+        """The configured (base) extension cap the per-job cap is derived from (LBK-43)."""
+        return self._base_sync_extension_s
+
+    def apply_sync_extension_cap(self, cap_s: float) -> float:
+        """Apply a per-job derived extension cap: `max(configured base, cap_s)` (LBK-43).
+
+        The base is never overwritten by the derived value, so a big job's cap cannot
+        raise the cap of a later job on the same attachment (re-attach creates a new
+        streamer and a fresh base).
+        """
+        self._max_sync_extension_s = max(self._base_sync_extension_s, float(cap_s))
+        return self._max_sync_extension_s
+
     def expected_rate_mm_s(self) -> float | None:
         """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42).
 
