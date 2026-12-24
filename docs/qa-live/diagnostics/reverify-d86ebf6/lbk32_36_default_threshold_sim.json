@@ -1,0 +1,75 @@
+{
+  "A_1mm_creep": {
+    "in_wait_no_motion_s": 5.0,
+    "watchdog_interval": 0.2,
+    "stream_timeout": 0.3,
+    "watchdog_no_motion_s": 2.0,
+    "gcode": [
+      "G21",
+      "G90",
+      "M5",
+      "G0 X1.000 Y1.000",
+      "M3 S150",
+      "G1 F21.4",
+      "G1 X2.000 Y1.000",
+      "M5"
+    ],
+    "elapsed_s": 2.9,
+    "daemon_state": "idle",
+    "job_state": "done",
+    "end_state": "Idle",
+    "lines_ok": 8,
+    "lines_total": 8,
+    "errors": [],
+    "duration_s": 2.899,
+    "evidence_tail": [
+      "# job 20261223-185405-job machine hanboost-t1-pro lines 8",
+      "# done lines_ok=8 lines_total=8 errors=0 duration_s=2.90 end_state=Idle"
+    ],
+    "sent_bang": false,
+    "sent_soft_reset": false,
+    "question_marks": 14,
+    "homed_after": true,
+    "audit_intervene": []
+  },
+  "B_4mm_creep": {
+    "in_wait_no_motion_s": 5.0,
+    "watchdog_interval": 0.2,
+    "stream_timeout": 0.3,
+    "watchdog_no_motion_s": 2.0,
+    "gcode": [
+      "G21",
+      "G90",
+      "M5",
+      "G0 X1.000 Y1.000",
+      "M3 S150",
+      "G1 F21.4",
+      "G1 X5.000 Y1.000",
+      "M5"
+    ],
+    "elapsed_s": 5.511,
+    "daemon_state": "error",
+    "job_state": "error",
+    "end_state": "Watchdog",
+    "lines_ok": 7,
+    "lines_total": 8,
+    "errors": [],
+    "duration_s": 5.51,
+    "evidence_tail": [
+      "# job 20261223-185408-job machine hanboost-t1-pro lines 8",
+      "# watchdog: laser_on_no_motion offending_line=M5",
+      "# watchdog: feed hold -> M5 -> soft reset",
+      "# done lines_ok=7 lines_total=8 errors=0 duration_s=5.51 end_state=Watchdog"
+    ],
+    "sent_bang": true,
+    "sent_soft_reset": true,
+    "question_marks": 26,
+    "homed_after": false,
+    "audit_intervene": [
+      {
+        "line": "M5",
+        "reason": "laser_on_no_motion"
+      }
+    ]
+  }
+}

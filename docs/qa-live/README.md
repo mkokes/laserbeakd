@@ -31,6 +31,19 @@ The re-verification narrative is in [`../qa-report.md`](../qa-report.md), sectio
 
 Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — delta-2 audit fixes (fix/delta2-audit @ 589a780)".
 
+**Delta-3 audit re-verification pass (2026-12-23 18:47–18:56, HEAD `d86ebf6` on `fix/delta2-audit`, fixes LBK-32..LBK-39):**
+
+| Path | What it is |
+|---|---|
+| `20261223-184838-lbk9-square-10mm/` | Burn job, same outline/envelope: **13/13 ok**, `end_state Idle`, `duration_s 10.294`, no watchdog, `warnings []`; 35 in-wait `?` cache updates (0.2 s) during the 8.09 s trailing `M5` wait. |
+| `20261223-184953-lbk9-parked-head/` | LBK-32/36 QA fixture (same 8 lines, S150, `G1 F0.001` 1 mm). The head crept at **0.363 mm/s**; the trailing `M5` was acked after **2.81 s** of in-wait, shorter than the LBK-36 **5.0 s** floor → job `done` 8/8, `end_state Idle`, **no `laser_on_no_motion`**. See LBK-9-F9 in the report. |
+| `20261223-185157-lbk9-dwell-probe/` | QA probe (`G4 P1.5` after `M3 S150`): the daemon's stream guard rejected the line before sending and the watchdog intervention chain ran live — `! G4 P1.5`, `guard violation`, `feed hold -> M5 -> soft reset`, `end_state GuardViolation`, `homed false`, beam off. |
+| `20261223-185241-lbk9-abort-240seg/` | Abort job (249 lines, same `job.gcode` as `20261223-170006-lbk9-abort-240seg`), aborted at 61/249: one `<` marker + one trail line, `lines_ok 61 == lines_done 61`, `errors []`, `end_state Aborted`; `abort` → `{aborted true, was_streaming true, delivered true}`. |
+| `20261223-184859-lbk9-slow30/`, `20261223-184859-lbk9-lowfeed/` | LBK-34 **prepare-only** jobs: preset feed F30 (S300) / F1 honoured, `feed_below_min_feed` in preflight + preview, `warnings`, `; WARNING:` gcode header, `G1 F30` / `G1 F1`. Neither was armed or sent. |
+| `diagnostics/reverify-d86ebf6/` | `probe_fresh.json`, `probe_gating.json` (baud `-32602` `denied:params`, attached + `\\.\COM8` / `//./COM8` / `\\.\com8` `-32003` `denied:attached`), `settings_diff.json` (`{}`), `burn_timeline.json` (ack timeline + in-wait samples), `parked_head.json` (creep 0.363 mm/s, in-wait 2.81 s), `dwell_probe.json`, `lbk32_36_default_threshold_sim.json` (in-process defaults: 1 mm → no trip; 4 mm → `Watchdog` at 5.511 s), `abort.json`, `lbk34_slow_preset.json`, `status_schema.json` (`link/serial_lost/serial_error/machine_status_stale`), `shutdown_rpc.json`, `final_serial.json` (raw `?` after exit), `audit-verify.json` (138 records, 44 new seq 95→138), `run_log.json`, `analysis.json`, daemon stdout/stderr (stderr empty). |
+
+Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — delta-3 audit fixes (fix/delta2-audit @ d86ebf6)".
+
 Each job folder holds `evidence.log` (every line written to GRBL with its `ok`/error and the
 daemon's end-of-job record), `result.json` (prepare-time fields + runtime outcome), `preview.png`,
 `job.gcode` and `input.svg`. `result.json gcode_sha256` equals the sha256 of the committed

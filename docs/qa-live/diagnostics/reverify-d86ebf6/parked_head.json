@@ -1,0 +1,1127 @@
+{
+  "job_id": "20261223-184953-lbk9-parked-head",
+  "fixture_gcode": [
+    "; LBK-9 QA fixture: LBK-27/32/36 beam-on / no-motion (in-wait ok-wait watchdog) check",
+    "; 1 mm G1 at F0.001 (practically stationary), S150, beam on via M3",
+    "G21",
+    "G90",
+    "M5",
+    "G0 X22.5 Y22.5",
+    "M3 S150",
+    "G1 F0.001",
+    "G1 X23.5 Y22.5",
+    "M5"
+  ],
+  "send": {
+    "method": "send",
+    "ok": true,
+    "result": {
+      "job_id": "20261223-184953-lbk9-parked-head",
+      "started": true,
+      "lines_total": 8
+    },
+    "elapsed_s": 0.002
+  },
+  "verdict": "tripped",
+  "watchdog_latency_s": 4.403,
+  "measured": {
+    "beam_on_window": [
+      1.862,
+      4.367
+    ],
+    "mpos_track": [
+      [
+        22.586,
+        22.501,
+        0.0
+      ],
+      [
+        23.495,
+        22.501,
+        0.0
+      ]
+    ],
+    "fs_seen": [
+      [
+        0.0,
+        150.0
+      ],
+      [
+        1.0,
+        150.0
+      ]
+    ],
+    "creep_mm_s": 0.363,
+    "spindle_on_samples": 32,
+    "status_samples": 55
+  },
+  "analysis": {
+    "in_wait_start_s": 1.593,
+    "m5_ok_s": 4.403,
+    "in_wait_s": 2.81,
+    "in_wait_threshold_s": 5.0,
+    "threshold_formula": "max(watchdog_no_motion_s=2.0, IN_WAIT_NO_MOTION_FLOOR_S=5.0, stream_timeout=5.0)",
+    "reason_not_tripped": "the fork's clamped creep finishes the 1 mm move in ~2.8 s and GRBL acks the trailing M5 then, so the in-wait never reaches the 5.0 s floor; with the pre-LBK-36 2.0 s threshold this same job would have tripped at ~2 s",
+    "no_laser_on_no_motion": true,
+    "no_ok_timeout": true,
+    "no_watchdog": true
+  },
+  "job_timeline": [
+    {
+      "t": 0.004,
+      "state": "streaming",
+      "lines_done": 0,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.034,
+      "state": "streaming",
+      "lines_done": 4,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 1.562,
+      "state": "streaming",
+      "lines_done": 6,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 1.593,
+      "state": "streaming",
+      "lines_done": 7,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 4.403,
+      "state": "done",
+      "lines_done": 8,
+      "end_state": "Idle",
+      "errors": []
+    }
+  ],
+  "status_timeline": [
+    {
+      "t": 0.004,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 0,
+      "ms": "Idle",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.085,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Idle",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.165,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Idle",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.246,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Idle",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.327,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        2.372,
+        2.372,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.408,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        2.372,
+        2.372,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.489,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        2.372,
+        2.372,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.57,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        6.225,
+        6.225,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.65,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        6.225,
+        6.225,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.731,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        10.098,
+        10.107,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.812,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        10.098,
+        10.107,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.893,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        10.098,
+        10.107,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 0.973,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        13.951,
+        13.951,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.054,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        13.951,
+        13.951,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.135,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        13.951,
+        13.951,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.215,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        17.795,
+        17.795,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.296,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        17.795,
+        17.795,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.377,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        17.795,
+        17.795,
+        0.0
+      ],
+      "fs": [
+        1414.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.458,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        21.592,
+        21.592,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.538,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 4,
+      "ms": "Run",
+      "mpos": [
+        21.592,
+        21.592,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.619,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.7,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.781,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "spindle": 0.0
+    },
+    {
+      "t": 1.862,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.586,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 1.942,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.586,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.023,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.586,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.103,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.67,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.185,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.67,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.266,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.745,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.347,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.745,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.428,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.745,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.508,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.83,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.589,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.83,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.67,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.83,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.751,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.914,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.832,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.914,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.912,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.914,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.993,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.998,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.074,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.998,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.154,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        22.998,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.235,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.083,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.316,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.083,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.397,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.083,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.477,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.167,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.558,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.167,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.639,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.167,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.72,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.251,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.801,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.251,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.882,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.251,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        1.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.962,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.336,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.043,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.336,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.125,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.336,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.206,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.411,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.287,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.411,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.367,
+      "homed": true,
+      "job_state": "streaming",
+      "lines_done": 7,
+      "ms": "Run",
+      "mpos": [
+        23.495,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    }
+  ],
+  "final_job": {
+    "job_id": "20261223-184953-lbk9-parked-head",
+    "state": "done",
+    "lines_done": 8,
+    "lines_total": 8,
+    "percent": 100.0,
+    "errors": [],
+    "end_state": "Idle"
+  },
+  "final_status": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "link": "attached",
+    "serial_lost": false,
+    "machine_status_stale": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        23.505,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "Ov": "100,100,100"
+      }
+    },
+    "mpos": [
+      23.505,
+      22.501,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_state": "done"
+  },
+  "evidence_log": "# job 20261223-184953-lbk9-parked-head machine hanboost-t1-pro lines 8\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X22.5 Y22.5\nok\n> M3 S150\nok\n> G1 F0.001\nok\n> G1 X23.5 Y22.5\nok\n> M5\nok\n# done lines_ok=8 lines_total=8 errors=0 duration_s=4.37 end_state=Idle\n",
+  "rehome": {
+    "method": "home",
+    "ok": true,
+    "result": {
+      "homed": true
+    },
+    "elapsed_s": 3.189
+  },
+  "status_after_rehome": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ]
+  }
+}

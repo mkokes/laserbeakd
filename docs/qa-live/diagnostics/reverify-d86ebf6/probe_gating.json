@@ -1,0 +1,156 @@
+{
+  "probe_fresh_status_raw": "<Idle|MPos:0.000,0.000,0.000|FS:0,0|WCO:0.000,0.000,0.000>",
+  "status_after_probe": {
+    "state": "idle",
+    "attached": false,
+    "homed": false,
+    "link": "detached",
+    "machine_status": null
+  },
+  "probe_baud_abc": {
+    "method": "probe",
+    "ok": false,
+    "code": -32602,
+    "error": "baud must be an integer, got 'abc'",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "probe_baud_zero": {
+    "method": "probe",
+    "ok": false,
+    "code": -32602,
+    "error": "baud must be between 1 and 4000000, got 0",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "probe_while_attached": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused on 'COM8': the daemon owns that port; detach first",
+    "data": null,
+    "elapsed_s": 0.002
+  },
+  "probe_alias_dotslash": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused on '\\\\\\\\.\\\\COM8': the daemon owns that port; detach first",
+    "data": null,
+    "elapsed_s": 0.002
+  },
+  "probe_alias_slashslash": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused on '//./COM8': the daemon owns that port; detach first",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "probe_alias_dotslash_lower": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused on '\\\\\\\\.\\\\com8': the daemon owns that port; detach first",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "status_after_probe_attached": {
+    "attached": true,
+    "homed": true,
+    "link": "attached",
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    }
+  },
+  "attach": {
+    "method": "attach",
+    "ok": true,
+    "result": {
+      "port": "COM8",
+      "baud": 115200,
+      "attached": true
+    },
+    "elapsed_s": 1.613
+  },
+  "home": {
+    "method": "home",
+    "ok": true,
+    "result": {
+      "homed": true
+    },
+    "elapsed_s": 3.203
+  },
+  "status_after_attach": {
+    "attached": true,
+    "port": "COM8",
+    "homed": false,
+    "link": "attached",
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "Ov": "100,100,100"
+      }
+    },
+    "machine_status_stale": false
+  },
+  "status_after_home": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "machine_status_stale": false
+  }
+}

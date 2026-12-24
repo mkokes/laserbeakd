@@ -1,0 +1,117 @@
+{
+  "get_status_keys": [
+    "attached",
+    "current_job",
+    "fs",
+    "homed",
+    "job_id",
+    "job_state",
+    "last_job",
+    "lines_done",
+    "lines_total",
+    "link",
+    "machine_id",
+    "machine_status",
+    "machine_status_stale",
+    "mpos",
+    "percent",
+    "port",
+    "serial_error",
+    "serial_lost",
+    "session_id",
+    "session_level",
+    "state",
+    "wpos"
+  ],
+  "read_level_session": {
+    "state": "idle",
+    "machine_id": "hanboost-t1-pro",
+    "port": null,
+    "attached": false,
+    "link": "detached",
+    "serial_lost": false,
+    "serial_error": null,
+    "homed": false,
+    "machine_status": null,
+    "wpos": null,
+    "mpos": null,
+    "fs": null,
+    "job_id": null,
+    "lines_done": 0,
+    "lines_total": 0,
+    "percent": 0.0,
+    "job_state": null,
+    "current_job": null,
+    "last_job": null,
+    "session_id": "319e70f1b20f",
+    "session_level": "read"
+  },
+  "attached_status": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "machine_status_stale": false
+  },
+  "after_abort_status": {
+    "state": "idle",
+    "attached": true,
+    "homed": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "WCO": "0.000,0.000,0.000"
+      }
+    },
+    "mpos": [
+      23.795,
+      32.496,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_state": "aborted"
+  },
+  "note": "LBK-37 fields link/serial_lost/serial_error/machine_status_stale present during normal running; no natural USB disconnect occurred in this pass"
+}

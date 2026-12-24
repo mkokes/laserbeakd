@@ -1,0 +1,27 @@
+{
+  "live_settings_count": 53,
+  "profile_grbl_settings": {
+    "30": 1000,
+    "32": 1,
+    "110": 1000,
+    "111": 1000,
+    "130": 55,
+    "131": 55,
+    "21": 1,
+    "22": 1,
+    "23": 3
+  },
+  "diff": {},
+  "live_subset": {
+    "30": 1000.0,
+    "32": 1,
+    "110": 1000.0,
+    "111": 1000.0,
+    "130": 55.0,
+    "131": 55.0,
+    "21": 1,
+    "22": 1,
+    "23": 3
+  },
+  "note": "probe result carries no 'diff' field; this compares the 9 profile keys against the live $$"
+}

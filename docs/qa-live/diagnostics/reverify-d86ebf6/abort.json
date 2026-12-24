@@ -1,0 +1,386 @@
+{
+  "job_id": "20261223-185241-lbk9-abort-240seg",
+  "lines_total": 249,
+  "send": {
+    "method": "send",
+    "ok": true,
+    "result": {
+      "job_id": "20261223-185241-lbk9-abort-240seg",
+      "started": true,
+      "lines_total": 249
+    },
+    "elapsed_s": 0.003
+  },
+  "abort_response": {
+    "method": "abort",
+    "ok": true,
+    "result": {
+      "aborted": true,
+      "was_streaming": true,
+      "delivered": true
+    },
+    "elapsed_s": 0.051,
+    "at_t": 2.498,
+    "lines_done_at_abort": 61
+  },
+  "final_job": {
+    "job_id": "20261223-185241-lbk9-abort-240seg",
+    "state": "aborted",
+    "lines_done": 61,
+    "lines_total": 249,
+    "percent": 24.5,
+    "errors": [],
+    "end_state": "Aborted"
+  },
+  "final_status": {
+    "state": "idle",
+    "attached": true,
+    "homed": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "WCO": "0.000,0.000,0.000"
+      }
+    },
+    "mpos": [
+      23.795,
+      32.496,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_state": "aborted"
+  },
+  "evidence_tail": [
+    "> G1 X31.667 Y32.500",
+    "< abort/reset before ok; line not counted",
+    "# abort requested; stream stopped",
+    "# abort: feed hold -> soft reset (0x18); beam off; homed cleared",
+    "# done lines_ok=61 lines_total=249 errors=0 duration_s=2.50 end_state=Aborted"
+  ],
+  "marker_count": 1,
+  "trail_lines": [
+    "# abort requested; stream stopped",
+    "# abort: feed hold -> soft reset (0x18); beam off; homed cleared"
+  ],
+  "job_timeline": [
+    {
+      "t": 0.004,
+      "state": "streaming",
+      "lines_done": 0,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.014,
+      "state": "streaming",
+      "lines_done": 1,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.025,
+      "state": "streaming",
+      "lines_done": 3,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.035,
+      "state": "streaming",
+      "lines_done": 5,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.046,
+      "state": "streaming",
+      "lines_done": 6,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.161,
+      "state": "streaming",
+      "lines_done": 7,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.182,
+      "state": "streaming",
+      "lines_done": 9,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.193,
+      "state": "streaming",
+      "lines_done": 11,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.203,
+      "state": "streaming",
+      "lines_done": 13,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.214,
+      "state": "streaming",
+      "lines_done": 14,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.224,
+      "state": "streaming",
+      "lines_done": 16,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.235,
+      "state": "streaming",
+      "lines_done": 18,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.245,
+      "state": "streaming",
+      "lines_done": 20,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.256,
+      "state": "streaming",
+      "lines_done": 21,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.266,
+      "state": "streaming",
+      "lines_done": 23,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.277,
+      "state": "streaming",
+      "lines_done": 25,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.288,
+      "state": "streaming",
+      "lines_done": 27,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.298,
+      "state": "streaming",
+      "lines_done": 29,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.309,
+      "state": "streaming",
+      "lines_done": 30,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.319,
+      "state": "streaming",
+      "lines_done": 32,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.33,
+      "state": "streaming",
+      "lines_done": 34,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.34,
+      "state": "streaming",
+      "lines_done": 36,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.351,
+      "state": "streaming",
+      "lines_done": 37,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.361,
+      "state": "streaming",
+      "lines_done": 39,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.372,
+      "state": "streaming",
+      "lines_done": 40,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.382,
+      "state": "streaming",
+      "lines_done": 41,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.393,
+      "state": "streaming",
+      "lines_done": 43,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.403,
+      "state": "streaming",
+      "lines_done": 45,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.414,
+      "state": "streaming",
+      "lines_done": 47,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.425,
+      "state": "streaming",
+      "lines_done": 48,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.435,
+      "state": "streaming",
+      "lines_done": 50,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.446,
+      "state": "streaming",
+      "lines_done": 52,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.456,
+      "state": "streaming",
+      "lines_done": 54,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.467,
+      "state": "streaming",
+      "lines_done": 55,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.477,
+      "state": "streaming",
+      "lines_done": 57,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.488,
+      "state": "streaming",
+      "lines_done": 59,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.498,
+      "state": "streaming",
+      "lines_done": 61,
+      "lines_total": 249,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.56,
+      "state": "aborted",
+      "lines_done": 61,
+      "lines_total": 249,
+      "end_state": "Aborted",
+      "errors": []
+    }
+  ]
+}
