@@ -292,7 +292,7 @@ def test_abort_always_live_at_read_level(tmp_path):
     # a fresh client with only the default read level can abort
     reader = Session(actor="cli")
     res = d.handle(reader, "abort", {})
-    assert res == {"aborted": True, "was_streaming": True}
+    assert res == {"aborted": True, "was_streaming": True, "delivered": True}
     d.wait_for_job(timeout=3)
     assert d.state == "idle"
     assert d._last_job["state"] == "aborted"

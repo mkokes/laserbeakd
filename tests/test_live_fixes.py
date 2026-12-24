@@ -411,7 +411,7 @@ def _abort_while_line_in_flight(h, wait_lines_done=11):
         time.sleep(0.005)
     assert d._job.lines_done == wait_lines_done and d.state == "streaming"
     res = d.handle(reader, "abort", {})  # abort is live at read level
-    assert res == {"aborted": True, "was_streaming": True}
+    assert res == {"aborted": True, "was_streaming": True, "delivered": True}
     d.wait_for_job(timeout=5)
     return d, job
 

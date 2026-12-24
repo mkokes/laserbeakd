@@ -9,7 +9,7 @@ import time
 import pytest
 from test_delta2_fixes import CRAFTED_PARK, Harness, MovingFake
 
-from laserbeakd.daemon import Daemon
+from laserbeakd.daemon import Daemon, RpcError
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile
@@ -739,3 +739,133 @@ def test_same_2_115s_hold_would_trip_a_shorter_threshold(tmp_path):
     ev = job.evidence_path.read_text(encoding="utf-8")
     assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
     assert d._homed is False
+
+
+# --------------------------------------------------------------------------- #
+# LBK-37: serial loss mid-job left the daemon attached, homed and serving stale status
+# --------------------------------------------------------------------------- #
+class UnplugFake(FakeGrblSerial):
+    """Fake that drops off the bus mid-stream: reads/writes raise OSError like the CH340.
+
+    Attempted writes are still recorded (the wire went away mid-attempt), so a test can
+    assert that the fail-closed steps were attempted on the dead handle.
+    """
+
+    def __init__(self, *, after_lines=5, **kw):
+        self._after = after_lines
+        self.unplugged = False
+        super().__init__(**kw)
+
+    def _raise(self):
+        raise OSError(
+            "GetOverlappedResult failed (PermissionError(13, 'Access is denied.', None, 5))"
+        )
+
+    def readline(self):
+        if self.unplugged:
+            self._raise()
+        if self._line_count >= self._after and self.state == "Run":
+            self.unplugged = True
+            self._raise()
+        return super().readline()
+
+    def write(self, data):
+        if self.unplugged:
+            self.written.append(data if isinstance(data, bytes) else data.encode())
+            self._raise()
+        return super().write(data)
+
+
+def test_serial_loss_mid_stream_marks_link_lost_and_clears_state(tmp_path):
+    from test_delta2_fixes import SQUARE_13
+
+    h = Harness(tmp_path, fake_cls=UnplugFake, fake_kwargs={"after_lines": 5}, stream_timeout=0.3)
+    d, s, job = h.start_stream(gcode=SQUARE_13)
+    assert d.wait_for_job(timeout=10) is True
+
+    # the job settled as a serial error (LBK-31b), and the link is now marked lost
+    assert d.state == "error"
+    result = _result(job)
+    assert result["state"] == "error" and result["end_state"] == "Error"
+    assert any("serial error" in e for e in result["errors"])
+    assert result["lines_ok"] < result["lines_total"]
+
+    assert d._serial_lost is True and d._homed is False
+    assert d._last_machine_status is None, "the cached Run/FS sample must be dropped"
+    reader = h.session("read")
+    st = d.handle(reader, "get_status", {})
+    assert st["attached"] is False, "a dead link must not report attached"
+    assert st["link"] == "lost" and st["serial_lost"] is True and st["serial_error"]
+    assert st["homed"] is False
+    assert st["machine_status"] is None and st["mpos"] is None and st["fs"] is None
+    # no stale Run/Idle sample is ever served afterwards
+    st2 = d.handle(reader, "get_status", {})
+    assert st2["link"] == "lost" and st2["machine_status"] is None and st2["mpos"] is None
+    lm = d.handle(reader, "list_machines", {})
+    assert lm["machines"][0]["connected"] is False
+
+    # audit: one serial_lost record + the fail-closed intervention, attempted on the handle
+    recs = _audit(h)
+    lost = [r for r in recs if r["action"] == "serial_lost"]
+    assert len(lost) == 1
+    assert lost[0]["result"] == "port_lost"
+    assert lost[0]["args"]["port"] == "FAKE0"
+    assert "Access is denied" in lost[0]["args"]["error"]
+    assert lost[0]["args"]["fail_closed_attempted"] is True
+    assert any(r["action"] == "intervene" and r["args"]["reason"] == "serial_lost" for r in recs)
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "< serial error:" in ev
+    assert "# watchdog: serial_lost offending_line=" in ev
+    assert "# watchdog: feed hold -> M5 -> soft reset" in ev
+    written = _written(h)
+    assert b"!" in written, "feed hold not attempted on the dead handle"
+    assert b"\x18" in written, "soft reset not attempted on the dead handle"
+
+    # abort on a dead port is honest: accepted, not delivered, error named, audited
+    res = d.handle(reader, "abort", {})
+    assert res["aborted"] is True and res["was_streaming"] is False
+    assert res["delivered"] is False
+    assert "serial abort failed" in res["error"]
+    assert d._homed is False
+    rec = [r for r in _audit(h) if r["action"] == "abort"][-1]
+    assert rec["result"] == "serial_error" and rec["args"]["delivered"] is False
+
+    # commands that need the controller are refused until the port is re-attached
+    with pytest.raises(RpcError) as exc:
+        d.handle(s, "home", {})
+    assert exc.value.code == -32004 and "serial link lost" in exc.value.message
+
+    # re-attach clears the lost state
+    out = d.handle(s, "attach", {"port": "FAKE0"})
+    assert out["attached"] is True
+    assert d._serial_lost is False
+    st3 = d.handle(reader, "get_status", {})
+    assert st3["attached"] is True and st3["link"] == "attached" and st3["serial_lost"] is False
+
+
+def test_get_status_poll_on_a_dead_link_marks_it_lost_and_never_serves_the_cache(tmp_path):
+    h = Harness(
+        tmp_path, fake_cls=UnplugFake, fake_kwargs={"after_lines": 999}, stream_timeout=0.3
+    )
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    assert d._homed is True
+    reader = h.session("read")
+    before = d.handle(reader, "get_status", {})
+    assert before["attached"] is True and before["machine_status"]["state"] == "Idle"
+    assert before["link"] == "attached"
+
+    h.fakes[0].unplugged = True  # the CH340 drops off the bus while idle
+    st = d.handle(reader, "get_status", {})
+    assert st["attached"] is False and st["link"] == "lost"
+    assert st["serial_lost"] is True
+    assert st["homed"] is False, "a lost link cannot keep a position reference"
+    assert st["machine_status"] is None and st["mpos"] is None and st["fs"] is None
+    recs = [r for r in _audit(h) if r["action"] == "serial_lost"]
+    assert len(recs) == 1 and recs[0]["result"] == "port_lost"
+
+    st2 = d.handle(reader, "get_status", {})
+    assert st2["link"] == "lost" and st2["machine_status"] is None
+    assert len([r for r in _audit(h) if r["action"] == "serial_lost"]) == 1

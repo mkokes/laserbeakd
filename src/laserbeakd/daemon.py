@@ -431,6 +431,10 @@ class Daemon:
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
         self._last_machine_status: dict | None = None
+        # LBK-37: the serial link died underneath us (USB unplug, handle closed). The dead
+        # streamer is kept for diagnostics but no longer counts as attached.
+        self._serial_lost = False
+        self._serial_lost_error: str | None = None
         self._slots: dict[str, threading.Lock] = {}
         self._slots_lock = threading.Lock()
         self.tokens = TokenStore(clock=self._clock)
@@ -537,6 +541,8 @@ class Daemon:
         self._port = port
         self._homed = False
         self._last_machine_status = None
+        self._serial_lost = False
+        self._serial_lost_error = None
         return {"port": port, "baud": baud, "attached": True}
 
     def detach(self) -> None:
@@ -549,6 +555,38 @@ class Daemon:
         self._port = None
         self._homed = False
         self._last_machine_status = None
+        self._serial_lost = False
+        self._serial_lost_error = None
+
+    def _mark_serial_lost(self, error: str, line: str | None = None) -> None:
+        """LBK-37: the serial link is gone — drop every piece of state that assumed it.
+
+        The dead handle stays for diagnostics but no longer counts as attached: `homed` is
+        cleared (the position reference went with the link), the cached controller status
+        is dropped so `get_status` can never serve a stale `Run / FS 0,150`, a `serial_lost`
+        audit record is written once per loss, and a best-effort fail-closed intervention
+        (feed hold → M5 → soft reset) is attempted and recorded.
+        """
+        first = not self._serial_lost
+        self._serial_lost = True
+        self._serial_lost_error = str(error)
+        self._homed = False
+        self._last_machine_status = None
+        if first:
+            self.audit(
+                "daemon",
+                "serial_lost",
+                {
+                    "port": self._port,
+                    "error": self._serial_lost_error,
+                    "line": line if line is not None else self._current_line,
+                    "fail_closed_attempted": self._streamer is not None,
+                },
+                "port_lost",
+            )
+        if self._streamer is not None:
+            # best-effort on a dead handle: each step is attempted and its failure ignored
+            self._trigger_watchdog("serial_lost")
 
     def _require_attachable(self) -> None:
         if self.is_job_running():
@@ -557,6 +595,11 @@ class Daemon:
     def _require_streamer(self) -> GrblStreamer:
         if self._streamer is None:
             raise RpcError(ERR_STATE, "no serial port attached")
+        if self._serial_lost:
+            raise RpcError(
+                ERR_STATE,
+                f"serial link lost ({self._serial_lost_error}); re-attach the port",
+            )
         return self._streamer
 
     def _active_profile(self) -> MachineProfile:
@@ -627,16 +670,22 @@ class Daemon:
     def rpc_get_status(self, session: Session, params: dict) -> dict:
         active = self.store.get_active_machine_id()
         job = self._job
+        attached = self._streamer is not None and not self._serial_lost
         out = {
             "state": self._state,
             "machine_id": active,
             "port": self._port,
-            "attached": self._streamer is not None,
+            "attached": attached,
+            # LBK-37: a dead link is reported as such — never as `attached` with a stale
+            # cached `Run / FS 0,150` sample
+            "link": "lost" if self._serial_lost else ("attached" if attached else "detached"),
+            "serial_lost": self._serial_lost,
+            "serial_error": self._serial_lost_error,
             "homed": self._homed,
-            "machine_status": self._last_machine_status,
-            "wpos": (self._last_machine_status or {}).get("wpos"),
-            "mpos": (self._last_machine_status or {}).get("mpos"),
-            "fs": (self._last_machine_status or {}).get("fs"),
+            "machine_status": self._last_machine_status if not self._serial_lost else None,
+            "wpos": (self._last_machine_status or {}).get("wpos") if not self._serial_lost else None,
+            "mpos": (self._last_machine_status or {}).get("mpos") if not self._serial_lost else None,
+            "fs": (self._last_machine_status or {}).get("fs") if not self._serial_lost else None,
             "job_id": job.job_id if job else None,
             "lines_done": job.lines_done if job else 0,
             "lines_total": job.lines_total if job else 0,
@@ -647,18 +696,38 @@ class Daemon:
             "session_id": session.id,
             "session_level": session.level,
         }
-        if self._streamer is not None and not self.is_job_running():
+        if attached and not self.is_job_running():
             # Never poll the serial port while a job is streaming: the stream owns the
             # reader and a concurrent `?` would swallow `ok` lines (return the cache instead).
+            poll_error: str | None = None
             try:
                 with self._serial_lock:
                     self._last_machine_status = self._streamer.request_status()
-                out["machine_status"] = self._last_machine_status
-                out["wpos"] = self._last_machine_status.get("wpos")
-                out["mpos"] = self._last_machine_status.get("mpos")
-                out["fs"] = self._last_machine_status.get("fs")
-            except (GrblTimeout, GrblDeviceError, OSError):
+            except OSError as e:
+                poll_error = str(e)
+            except (GrblTimeout, GrblDeviceError):
                 pass
+            if poll_error is not None:
+                # LBK-37: the link is gone — mark it lost instead of keeping the cache
+                self._mark_serial_lost(poll_error)
+                out.update(
+                    {
+                        "attached": False,
+                        "link": "lost",
+                        "serial_lost": True,
+                        "serial_error": self._serial_lost_error,
+                        "homed": self._homed,
+                        "machine_status": None,
+                        "wpos": None,
+                        "mpos": None,
+                        "fs": None,
+                    }
+                )
+            else:
+                out["machine_status"] = self._last_machine_status
+                out["wpos"] = (self._last_machine_status or {}).get("wpos")
+                out["mpos"] = (self._last_machine_status or {}).get("mpos")
+                out["fs"] = (self._last_machine_status or {}).get("fs")
         return out
 
     def rpc_get_job(self, session: Session, params: dict) -> dict:
@@ -700,7 +769,7 @@ class Daemon:
                 )
         out = []
         for p in profiles:
-            connected = p.id == active and self._streamer is not None
+            connected = p.id == active and self._streamer is not None and not self._serial_lost
             hits = matched.get(p.id, [])
             out.append(
                 {
@@ -1010,6 +1079,9 @@ class Daemon:
         streamer = self._require_streamer()
         try:
             streamer.send_line("$H")
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             raise RpcError(ERR_DEVICE, str(e)) from e
         self._homed = True
@@ -1052,6 +1124,9 @@ class Daemon:
         try:
             for line in lines:
                 streamer.send_line(line)
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             raise RpcError(ERR_DEVICE, str(e)) from e
         self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
@@ -1068,6 +1143,10 @@ class Daemon:
             raise RpcError(ERR_STATE, f"cannot send while state is '{self._state}'")
         if self._streamer is None:
             raise RpcError(ERR_STATE, "no serial port attached")
+        if self._serial_lost:
+            raise RpcError(
+                ERR_STATE, f"serial link lost ({self._serial_lost_error}); re-attach the port"
+            )
         profile = self._active_profile()
         if profile.homing.require_homed and not self._homed:
             raise RpcError(ERR_STATE, "machine is not homed; run home first")
@@ -1249,7 +1328,11 @@ class Daemon:
         try:
             with self._serial_lock:
                 st = streamer.request_status()
-        except (GrblTimeout, GrblDeviceError, OSError):
+        except OSError as e:
+            # LBK-37: an OSError here is a dead link, not a timeout
+            self._mark_serial_lost(str(e))
+            return None
+        except (GrblTimeout, GrblDeviceError):
             return None
         if not st:
             return None
@@ -1381,14 +1464,16 @@ class Daemon:
                         self._current_line = None
                         break
                     except OSError as e:
-                        # LBK-31(b): the port was closed underneath the worker (shutdown
-                        # after a stuck join, USB unplug) — settle the job instead of
-                        # raising out of the thread
+                        # LBK-31(b) / LBK-37: the port was closed or unplugged underneath
+                        # the worker — settle the job, mark the link lost (homed cleared,
+                        # cached status dropped, audited) and attempt a best-effort
+                        # fail-closed (feed hold -> M5 -> soft reset) on the dead handle
                         msg = f"serial error: {e}"
                         errors.append(msg)
                         job.errors = errors
                         ev.write(f"< {msg}\n")
                         end_state = "Error"
+                        self._mark_serial_lost(str(e), line)
                         self._current_line = None
                         break
                     except Exception as e:  # noqa: BLE001 - LBK-33: fail closed on anything
@@ -1536,6 +1621,10 @@ class Daemon:
                 v = int(value) if float(value).is_integer() else value
                 streamer.send_line(f"${key}={v}")
             res = streamer.send_line("$$")
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            self.audit(session.actor, "set_profile", scope, f"error:serial:{e}", token)
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             self.audit(session.actor, "set_profile", scope, f"error:{e}", token)
             raise RpcError(ERR_DEVICE, str(e)) from e
@@ -1572,15 +1661,32 @@ class Daemon:
     def rpc_abort(self, session: Session, params: dict) -> dict:
         was_streaming = self._state == "streaming"
         self._aborted = True
+        out: dict[str, Any] = {"aborted": True, "was_streaming": was_streaming, "delivered": None}
         if self._streamer is not None:
             try:
                 self._streamer.abort()
-            except Exception:
-                pass
+            except Exception as e:
+                # LBK-37: an abort that could not be delivered to a dead port says so
+                # instead of reporting a silent success; mark the link lost and record
+                # the best-effort fail-closed attempt
+                out["delivered"] = False
+                out["error"] = f"serial abort failed: {e}"
+                self._mark_serial_lost(str(e))
+            else:
+                out["delivered"] = True
             # abort ends in a soft reset → position reference lost, must re-home
             self._homed = False
-        self.audit(session.actor, "abort", {}, "ok")
-        return {"aborted": True, "was_streaming": was_streaming}
+        self.audit(
+            session.actor,
+            "abort",
+            {
+                "was_streaming": was_streaming,
+                "delivered": out["delivered"],
+                "error": out.get("error"),
+            },
+            "serial_error" if out["delivered"] is False else "ok",
+        )
+        return out
 
     def wait_for_job(self, timeout: float = 5.0) -> bool:
         """Join the stream worker; return True when it is no longer running."""

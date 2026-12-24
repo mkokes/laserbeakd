@@ -106,6 +106,15 @@ any access level and any state: feed hold → soft reset, logged once in the job
 line (`lines_ok` never exceeds `lines_done`).
 `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
 
+Serial loss (USB unplug, handle closed) is state hygiene, not just an error: `get_status`
+reports `attached: false`, `link: "lost"`, `serial_lost: true` with the error, `homed`
+cleared and no cached machine status (a dead link never serves a stale `Run / FS 0,150`);
+one `serial_lost` audit record is written, a best-effort fail-closed intervention (feed
+hold → M5 → soft reset) is attempted on the dead handle and recorded, the job settles
+`end_state: Error`, and `abort` reports `delivered: false` with the error instead of a
+silent success. Commands that need the controller are refused (`-32004`, "serial link
+lost") until the port is re-attached.
+
 The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
 for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
 beam on) until the planner has drained, so the wait for such a line is the base
