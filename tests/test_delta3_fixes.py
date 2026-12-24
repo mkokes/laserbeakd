@@ -430,3 +430,120 @@ def test_worker_exception_settles_fail_closed_not_done(tmp_path):
     assert b"!" in written and b"\x18" in written
     assert d._homed is False
     assert any(a["action"] == "intervene" and a["args"]["reason"] == "worker_error" for a in _audit(h))
+
+
+# --------------------------------------------------------------------------- #
+# LBK-34: prepare_job silently clamped a slow preset's feed UP to min_feed
+# --------------------------------------------------------------------------- #
+def _slow_preset(store, feed=60, power_s=300):
+    from laserbeakd.profiles import MaterialPreset
+
+    store.save_material(
+        MaterialPreset.from_dict(
+            {
+                "schema_version": 1,
+                "id": "slowwood",
+                "power_s": power_s,
+                "feed_mm_per_min": feed,
+                "passes": 1,
+                "thickness_mm": 3.0,
+                "match": {"material": "slowwood", "thickness_mm": 3.0, "machine": "hanboost-t1-pro"},
+            }
+        )
+    )
+
+
+def _rect_svg(tmp_path):
+    src = tmp_path / "rect.svg"
+    src.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 4">'
+        '<rect x="0" y="0" width="8" height="4"/></svg>',
+        encoding="utf-8",
+    )
+    return src
+
+
+def test_prepare_job_does_not_rewrite_a_slow_preset_feed_and_surfaces_a_warning(tmp_path):
+    from laserbeakd.artwork import prepare_job
+
+    h = Harness(tmp_path)
+    _slow_preset(h.store, feed=60)
+    res = prepare_job(h.roots, _rect_svg(tmp_path), material="slowwood", thickness_mm=3.0)
+    # used as requested: preset F60 / S300 -> G-code F60 (no 5x energy change)
+    assert res["feed_mm_per_min"] == 60.0
+    assert res["power_s"] == 300.0
+    job_dir = h.roots.jobs_dir / res["job_id"]
+    gcode = (job_dir / "job.gcode").read_text(encoding="utf-8")
+    assert "G1 F60" in gcode
+    assert "F300" not in gcode
+    assert "; WARNING: preset feed F60 mm/min is below the profile's min_feed_mm_per_min=300" in gcode
+    # the warning is in the preflight result + the result's own warnings list
+    codes = {i["code"] for i in res["preflight"]["issues"]}
+    assert "feed_below_min_feed" in codes
+    assert res["preflight"]["issues_found"] == len(res["preflight"]["issues"])
+    assert any("feed_below_min_feed" == i["code"] for i in res["preflight"]["issues"])
+    assert len(res["warnings"]) == 1 and "min_feed_mm_per_min" in res["warnings"][0]
+    persisted = json.loads((job_dir / "result.json").read_text(encoding="utf-8"))
+    assert persisted["feed_mm_per_min"] == 60.0
+    assert persisted["warnings"] == res["warnings"]
+    # preview surfaces the same issue list (read-only view of the prepared job)
+    from laserbeakd.artwork import preview_job
+
+    prev = preview_job(h.roots, res["job_id"])
+    assert any(i["code"] == "feed_below_min_feed" for i in prev["issues"])
+
+
+def test_slow_preset_job_completes_under_the_slow_preset_feed(tmp_path):
+    # The slow preset's job (F60 on a profile whose floor is 300) is prepared as requested
+    # and still streams to completion on the fake controller — LBK-28's job-derived budget
+    # covers the slower queued motion.
+    from laserbeakd.artwork import prepare_job
+
+    h = Harness(tmp_path, stream_timeout=0.3, watchdog_interval=0.05, watchdog_no_motion_s=0.25)
+    _slow_preset(h.store, feed=60)
+    res = prepare_job(h.roots, _rect_svg(tmp_path), material="slowwood", thickness_mm=3.0)
+    assert res["feed_mm_per_min"] == 60.0
+    job = h.roots.jobs_dir / res["job_id"]
+    from laserbeakd.jobs import open_job
+
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    d.handle(s, "arm_job", {"job_id": res["job_id"]})
+    token = h.mint("send", {"job_id": res["job_id"]})
+    d.handle(s, "send", {"job_id": res["job_id"], "token": token})
+    d.wait_for_job(timeout=15)
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"]
+    written = _written(h)
+    assert b"G1 F60\n" in written and b"G1 F300" not in written
+    assert open_job(h.roots, res["job_id"]).evidence_path.is_file()
+    assert job.is_dir()
+
+
+def test_fast_preset_feed_is_still_clamped_down_to_feed_max_with_a_warning(tmp_path):
+    from laserbeakd.artwork import prepare_job
+
+    h = Harness(tmp_path)
+    _slow_preset(h.store, feed=5000)
+    res = prepare_job(h.roots, _rect_svg(tmp_path), material="slowwood", thickness_mm=3.0)
+    assert res["feed_mm_per_min"] == 1000.0  # feed_max is a hard machine limit
+    codes = {i["code"] for i in res["preflight"]["issues"]}
+    assert "feed_clamped_to_feed_max" in codes
+    assert any("clamped down" in w for w in res["warnings"])
+    gcode = (h.roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="utf-8")
+    assert "G1 F1000" in gcode
+
+
+def test_emit_gcode_never_raises_a_low_feed():
+    from laserbeakd.artwork import emit_gcode
+
+    fitted = [[(1.0, 1.0), (2.0, 2.0)]]
+    g = emit_gcode(
+        fitted, power_s=300, feed_mm_per_min=60, passes=1,
+        bed_x=55, bed_y=55, margin=0.5, s_max=1000, feed_max=1000,
+    )
+    assert "G1 F60" in g and "F300" not in g

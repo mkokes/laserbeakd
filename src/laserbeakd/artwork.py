@@ -292,12 +292,16 @@ def emit_gcode(
     margin: float,
     s_max: float,
     feed_max: float,
-    feed_min: float = 1.0,
     header_lines: list[str] | None = None,
 ) -> str:
-    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F clamped to [feed_min, feed_max]."""
+    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F capped at feed_max.
+
+    LBK-34: the feed is used as requested. Only the machine's `feed_max` is a hard limit
+    (clamped down); a feed below the profile's `min_feed_mm_per_min` is honoured and
+    flagged in preflight by `prepare_job` — never silently raised.
+    """
     power = min(max(float(power_s), 0.0), float(s_max))
-    feed = min(max(float(feed_mm_per_min), float(feed_min)), float(feed_max))
+    feed = min(max(float(feed_mm_per_min), 1e-3), float(feed_max))
     passes = max(int(passes), 1)
     safe = clamp_fitted(fitted, bed_x, bed_y, margin)
     lines: list[str] = []
@@ -641,13 +645,36 @@ def prepare_job(
         subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm, no_flip=raster_mode
     )
     power_s = min(float(preset.power_s), float(machine.s_scale.max))
-    # LBK-28: a preset slower than the profile's min_feed_mm_per_min is clamped up to the
-    # floor (the profile declares it the slowest feed it is qualified to run); the job is
-    # also waited for at its own actual feed, so this is a hygiene bound, not a safety one.
-    feed = min(
-        max(float(preset.feed_mm_per_min), float(machine.min_feed_mm_per_min)),
-        float(machine.feed_max_mm_per_min),
-    )
+    # LBK-34: never silently rewrite the preset's feed. LBK-28's job-derived ok-wait budget
+    # already covers a job slower than the profile floor, so the clamp up to
+    # `min_feed_mm_per_min` is gone: the requested feed is used (only the machine's hard
+    # `feed_max_mm_per_min` clamps it down) and a feed below the profile's declared floor
+    # is surfaced as a preflight warning + gcode header note instead of a silent override.
+    feed = float(preset.feed_mm_per_min)
+    feed_warnings: list[dict] = []
+    if feed < float(machine.min_feed_mm_per_min):
+        feed_warnings.append(
+            {
+                "code": "feed_below_min_feed",
+                "message": (
+                    f"preset feed F{feed:g} mm/min is below the profile's "
+                    f"min_feed_mm_per_min={machine.min_feed_mm_per_min:g} mm/min; "
+                    f"using F{feed:g} as requested (slower burn, more energy per mm)"
+                ),
+            }
+        )
+    if feed > float(machine.feed_max_mm_per_min):
+        feed_warnings.append(
+            {
+                "code": "feed_clamped_to_feed_max",
+                "message": (
+                    f"preset feed F{preset.feed_mm_per_min:g} exceeds "
+                    f"feed_max_mm_per_min={machine.feed_max_mm_per_min:g}; "
+                    f"clamped down to F{machine.feed_max_mm_per_min:g}"
+                ),
+            }
+        )
+        feed = float(machine.feed_max_mm_per_min)
     passes = int(preset.passes)
     est = estimate_time_s(fitted, feed, passes)
     bbox = fitted_bbox(fitted)
@@ -662,12 +689,20 @@ def prepare_job(
         # raster scanlines are always open line runs — only vector sources have real "open paths"
         check_open_paths=resolved_mode in ("vector", "vectorize"),
     )
+    if feed_warnings:
+        # LBK-34: feed deviations are operator-visible, not silent
+        warnings = [w["message"] for w in feed_warnings]
+        pre["issues"] = list(pre["issues"]) + feed_warnings
+        pre["issues_found"] = len(pre["issues"])
+        pre["summary"] = f"{pre['issues_found']} issues found"
+        pre["warnings"] = warnings
     header = [
         f"laserbeakd from {src.name}",
         f"machine {machine.id} | bed {wa.x:g} x {wa.y:g} mm | margin {wa.margin_mm:g} mm",
         f"artwork {w_mm:.2f} x {h_mm:.2f} mm | scale {scale:.4f} | mode {resolved_mode}",
         f"preset {preset.id} | power S{power_s:g} of ${machine.s_scale.max:g} | feed F{feed:g} mm/min | passes {passes}",
     ]
+    header += [f"WARNING: {w['message']}" for w in feed_warnings]
     gcode = emit_gcode(
         fitted,
         power_s=power_s,
@@ -678,7 +713,6 @@ def prepare_job(
         margin=wa.margin_mm,
         s_max=machine.s_scale.max,
         feed_max=machine.feed_max_mm_per_min,
-        feed_min=machine.min_feed_mm_per_min,
         header_lines=header,
     )
     clamp_issues = clamp_gcode_check(
@@ -716,6 +750,7 @@ def prepare_job(
         "line_count": line_count,
         "est_time_s": est,
         "preflight": pre,
+        "warnings": [w["message"] for w in feed_warnings],
         "work_area": {"x": wa.x, "y": wa.y, "margin_mm": wa.margin_mm, "origin": wa.origin},
         "gcode_sha256": hashlib.sha256(gcode.encode("ascii")).hexdigest(),
         "preview": preview_meta,

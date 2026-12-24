@@ -451,7 +451,9 @@ def test_sync_wait_extends_only_while_the_controller_reports_motion():
     assert time.monotonic() - t0 < 2.0, "a stationary head must time out at the budget"
 
 
-def test_prepare_job_clamps_a_preset_feed_up_to_the_profile_floor(tmp_path):
+def test_prepare_job_keeps_a_slow_preset_feed_and_warns(tmp_path):
+    # LBK-34 (was: clamped up to min_feed): a preset slower than the profile floor is
+    # used as requested — the clamp up is gone, and the deviation is a preflight warning.
     from laserbeakd.artwork import prepare_job
     from laserbeakd.profiles import MaterialPreset
 
@@ -475,9 +477,14 @@ def test_prepare_job_clamps_a_preset_feed_up_to_the_profile_floor(tmp_path):
         encoding="utf-8",
     )
     res = prepare_job(h.roots, src, material="slowwood", thickness_mm=3.0)
-    assert res["feed_mm_per_min"] == 300.0  # clamped up to min_feed_mm_per_min
+    assert res["feed_mm_per_min"] == 60.0  # used as requested, never rewritten to 300
     gcode = (h.roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="utf-8")
-    assert "F300" in gcode and "F60" not in gcode
+    assert "F60" in gcode and "F300" not in gcode
+    assert "feed F60 mm/min" in gcode
+    codes = {i["code"] for i in res["preflight"]["issues"]}
+    assert "feed_below_min_feed" in codes
+    assert res["warnings"] and "min_feed_mm_per_min=300" in res["warnings"][0]
+    assert "WARNING: preset feed F60 mm/min is below" in gcode
 
 
 # --------------------------------------------------------------------------- #

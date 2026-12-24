@@ -183,7 +183,12 @@ SVG is parsed/flattened/fitted (Y-flipped for bottom-left origin), rasters are c
 their dark-pixel bbox then dithered (Floyd-Steinberg) or thresholded (or vectorized with
 the optional `potrace` CLI, detected at startup — clear error if missing). Material presets
 carry `thickness_mm` + `match` keys and are auto-selected by material/thickness/machine.
-Power is clamped to `$30`, feed to `$110/$111`, coordinates to the bed minus margin.
+Power is clamped to `$30`, coordinates to the bed minus margin, and the feed is capped at
+the machine's `feed_max_mm_per_min` (`$110/$111`). The feed is **never silently raised**: a
+preset slower than the profile's `min_feed_mm_per_min` is used as requested and surfaced
+as a `feed_below_min_feed` preflight issue, a `result.warnings` entry, a `preview` issue and
+a `; WARNING:` line in the G-code header (a feed above `feed_max` is clamped down and
+flagged the same way).
 `preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
 open paths, sub-minimum dots, out-of-bounds bbox, long jobs).
 
