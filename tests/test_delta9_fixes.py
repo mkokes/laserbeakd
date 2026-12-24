@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 from test_delta2_fixes import SQUARE_13, Harness
@@ -243,6 +245,110 @@ def test_send_abort_during_idle_wait_fails_closed_and_sends_zero_lines(tmp_path)
     )
     assert any(
         a.get("action") == "send" and a.get("result") == "denied:aborted"
+        for a in audits
+    )
+
+
+def test_send_abort_between_post_wait_recheck_and_stream_start_fails_closed(tmp_path):
+    """LBK-52 / D10-1: abort landing after post-wait re-check must not be swallowed."""
+    h = Harness(tmp_path, idle_wait_timeout_s=2.0, idle_poll_interval_s=0.01)
+    s = h.session("machine")
+    s_abort = h.session("read")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    orig_read_gcode = h.daemon._read_gcode
+
+    def read_gcode_with_abort(path):
+        lines = orig_read_gcode(path)
+        h.daemon.handle(s_abort, "abort", {})
+        return lines
+
+    h.daemon._read_gcode = read_gcode_with_abort
+
+    with pytest.raises(RpcError) as exc:
+        h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert exc.value.code == ERR_STATE
+    assert h.daemon.state == "armed"
+    assert h.daemon._job is not None
+    assert h.daemon._job.state == "armed"
+    assert h.daemon._job.lines_done == 0
+    assert h.daemon._stream_thread is None
+
+    raw_written = b"".join(h.fakes[0].written)
+    last_reset_idx = raw_written.rfind(b"\x18")
+    assert last_reset_idx != -1
+    after_reset = raw_written[last_reset_idx + 1 :].decode("ascii", errors="replace")
+    for line in SQUARE_13.splitlines():
+        assert line not in after_reset, f"job line {line!r} was sent after Ctrl-X!"
+
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert sum(1 for a in audits if a.get("action") == "abort") == 1
+    assert not any(
+        a.get("action") == "send" and a.get("result") == "started"
+        for a in audits
+    )
+    assert sum(
+        1 for a in audits if a.get("action") == "send" and a.get("result") == "denied:aborted"
+    ) == 1
+
+
+@pytest.mark.parametrize("reattach", [False, True])
+def test_send_detach_or_reattach_during_idle_wait_refused_and_audited(tmp_path, reattach):
+    """LBK-52 / D10-2 & D10-3: detach or detach+attach during Idle wait refuses send & audits."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_AlwaysRunFake,
+        idle_wait_timeout_s=2.0,
+        idle_poll_interval_s=0.01,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    send_exc: list[BaseException] = []
+
+    def do_send():
+        try:
+            h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+        except BaseException as e:
+            send_exc.append(e)
+
+    t = threading.Thread(target=do_send)
+    t.start()
+    time.sleep(0.05)
+    h.daemon.detach()
+    if reattach:
+        h.daemon.handle(s, "attach", {"port": "FAKE2"})
+    t.join(timeout=5.0)
+    assert not t.is_alive()
+
+    assert len(send_exc) == 1 and isinstance(send_exc[0], RpcError)
+    assert send_exc[0].code == ERR_STATE
+    assert h.daemon.state == "armed"
+    assert h.daemon._job is not None
+    assert h.daemon._job.lines_done == 0
+    assert h.daemon._stream_thread is None
+
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert any(
+        a.get("action") == "send" and a.get("result") == "denied:detached"
         for a in audits
     )
 

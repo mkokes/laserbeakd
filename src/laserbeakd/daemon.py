@@ -543,6 +543,7 @@ class Daemon:
         self._stream_thread: threading.Thread | None = None
         self._aborted = False
         self._abort_generation = 0
+        self._attach_generation = 0
         self._homed = False
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
@@ -658,6 +659,7 @@ class Daemon:
                 sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
             )
             self._port = port
+            self._attach_generation += 1
             self._homed = False
             self._last_machine_status = None
             self._serial_lost = False
@@ -674,6 +676,7 @@ class Daemon:
                     pass
             self._streamer = None
             self._port = None
+            self._attach_generation += 1
             self._homed = False
             self._last_machine_status = None
             self._serial_lost = False
@@ -1381,6 +1384,7 @@ class Daemon:
         *,
         abort_gen: int,
         reset_gen: int,
+        attach_gen: int,
     ) -> dict[str, Any]:
         """LBK-22: gate `send` on machine-status Idle with a bounded, abort-aware poll."""
         deadline = time.monotonic() + max(0.0, timeout_s)
@@ -1396,13 +1400,21 @@ class Daemon:
                     "abort requested while waiting for machine Idle",
                     "denied:aborted",
                 )
+            if self._attach_generation != attach_gen:
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached while waiting for machine Idle",
+                    "denied:detached",
+                )
 
         while True:
             _check_not_aborted(self._streamer)
             with self._serial_lock:
                 streamer = self._streamer
                 if streamer is None or self._serial_lost:
-                    raise RpcError(ERR_STATE, "no serial port attached")
+                    raise _IdleGateRefusal(
+                        ERR_STATE, "no serial port attached", "denied:detached"
+                    )
                 _check_not_aborted(streamer)
                 try:
                     st = streamer.request_status()
@@ -1476,20 +1488,31 @@ class Daemon:
                 raise RpcError(ERR_STATE, "no serial port attached")
             abort_gen = self._abort_generation
             reset_gen = streamer.reset_generation
+            attach_gen = self._attach_generation
             self._wait_for_machine_idle(
                 self.idle_wait_timeout_s,
                 abort_gen=abort_gen,
                 reset_gen=reset_gen,
+                attach_gen=attach_gen,
             )
             if (
                 self._abort_generation != abort_gen
-                or self._streamer is None
-                or self._streamer.reset_generation != reset_gen
+                or (self._streamer is not None and self._streamer.reset_generation != reset_gen)
             ):
                 raise _IdleGateRefusal(
                     ERR_STATE,
                     "aborted before stream start",
                     "denied:aborted",
+                )
+            if (
+                self._attach_generation != attach_gen
+                or self._streamer is None
+                or self._serial_lost
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached before stream start",
+                    "denied:detached",
                 )
             if not self.tokens.consume(token, "send", token_scope):
                 self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
@@ -1527,6 +1550,26 @@ class Daemon:
                     )
                 )
             self._aborted = False
+            if (
+                self._abort_generation != abort_gen
+                or (self._streamer is not None and self._streamer.reset_generation != reset_gen)
+            ):
+                self._aborted = True
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "aborted before stream start",
+                    "denied:aborted",
+                )
+            if (
+                self._attach_generation != attach_gen
+                or self._streamer is None
+                or self._serial_lost
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached before stream start",
+                    "denied:detached",
+                )
             self._watchdog_reason = None
             self._job_controller = session.id
             self._current_line = None
@@ -1546,6 +1589,10 @@ class Daemon:
             )
             self._watchdog_thread = None
             self._stream_thread.start()
+        except _IdleGateRefusal as e:
+            lock.release()
+            self.audit(session.actor, "send", {"job_id": job_id}, e.audit_result, token)
+            raise
         except Exception:
             lock.release()
             self._set_state("error")
