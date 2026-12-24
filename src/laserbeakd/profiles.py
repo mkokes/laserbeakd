@@ -192,6 +192,25 @@ class Homing:
         return {"enabled": self.enabled, "require_homed": self.require_homed}
 
 
+_KNOWN_PROFILE_KEYS = frozenset(
+    {
+        "schema_version",
+        "id",
+        "name",
+        "controller",
+        "transport",
+        "work_area",
+        "s_scale",
+        "laser_mode",
+        "feed_max_mm_per_min",
+        "min_feed_mm_per_min",
+        "homing",
+        "soft_limits_enforced",
+        "grbl_settings",
+    }
+)
+
+
 @dataclass
 class MachineProfile:
     schema_version: int
@@ -209,6 +228,8 @@ class MachineProfile:
     # Slowest feed a job is expected to use on this machine. Bounds the motion-aware
     # ok-wait: the queued-motion estimate is capped at a full bed traversal at this feed.
     min_feed_mm_per_min: float = 60.0
+    # Forward-compatibility / migration markers: unknown top-level keys preserved on round-trip.
+    extra: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_dict(cls, d: dict) -> MachineProfile:
@@ -269,24 +290,31 @@ class MachineProfile:
             if not isinstance(v, (int, float)) or isinstance(v, bool):
                 raise ValidationError(f"grbl_settings[{k}]: must be numeric")
             p.grbl_settings[str(k)] = v
+        extra_keys = {k: v for k, v in d.items() if k not in _KNOWN_PROFILE_KEYS}
+        if extra_keys:
+            p.extra = json.loads(json.dumps(extra_keys))
         return p
 
     def to_dict(self) -> dict:
-        return {
-            "schema_version": self.schema_version,
-            "id": self.id,
-            "name": self.name,
-            "controller": self.controller.to_dict(),
-            "transport": self.transport.to_dict(),
-            "work_area": self.work_area.to_dict(),
-            "s_scale": self.s_scale.to_dict(),
-            "laser_mode": self.laser_mode,
-            "feed_max_mm_per_min": self.feed_max_mm_per_min,
-            "homing": self.homing.to_dict(),
-            "soft_limits_enforced": self.soft_limits_enforced,
-            "grbl_settings": dict(self.grbl_settings),
-            "min_feed_mm_per_min": self.min_feed_mm_per_min,
-        }
+        out = json.loads(json.dumps(self.extra)) if self.extra else {}
+        out.update(
+            {
+                "schema_version": self.schema_version,
+                "id": self.id,
+                "name": self.name,
+                "controller": self.controller.to_dict(),
+                "transport": self.transport.to_dict(),
+                "work_area": self.work_area.to_dict(),
+                "s_scale": self.s_scale.to_dict(),
+                "laser_mode": self.laser_mode,
+                "feed_max_mm_per_min": self.feed_max_mm_per_min,
+                "homing": self.homing.to_dict(),
+                "soft_limits_enforced": self.soft_limits_enforced,
+                "grbl_settings": dict(self.grbl_settings),
+                "min_feed_mm_per_min": self.min_feed_mm_per_min,
+            }
+        )
+        return out
 
 
 @dataclass

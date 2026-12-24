@@ -92,7 +92,7 @@ is the always-live one), and its audit record names the requesting session id.
 
 Sessions start at access level `read`; a human raises a session to `design` or `machine`
 via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
-`send` consumes a single-use grant bound to `job_id`; `set_profile` consumes a single-use
+`send` consumes a single-use grant bound to `job_id` (and gates on controller `Idle` with a bounded wait derived from the job's frame G0 travel at rapid feed `$110`/`$111`, floored at 10 s and capped at 120 s); `set_profile` consumes a single-use
 grant bound to the exact `$n` delta. `abort` works at any level.
 A per-machine slot lock refuses concurrent sends.
 

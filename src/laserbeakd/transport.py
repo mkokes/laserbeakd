@@ -545,20 +545,20 @@ def probe(
         while _read_line(conn):
             pass
 
-        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before VER/OPT lines)
+        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before informative info lines)
         write_line("$I")
         info_lines: list[str] = []
 
-        def _has_ver_or_opt() -> bool:
+        def _has_informative_info() -> bool:
             for x in info_lines:
                 m = _INFO_RE.match(x.strip())
-                if m and m.group(1).upper() in ("VER", "OPT"):
+                if m and m.group(1).upper() in ("VER", "OPT", "PRODUCER"):
                     return True
             return False
 
         found, line = _read_until(
             conn,
-            lambda ln: ln.strip() == "ok" and _has_ver_or_opt(),
+            lambda ln: ln.strip() == "ok" and _has_informative_info(),
             timeout,
             sink=info_lines,
         )
@@ -1247,6 +1247,8 @@ class GrblStreamer:
             self._reset_generation += 1
             self._reset_at = time.monotonic()
         self._write(b"\x18")
+        self._last_wco = None
+        self._wco_queried = False
         self._job_extension_used_s = 0.0
         if self.motion is not None:
             self.motion.reset()

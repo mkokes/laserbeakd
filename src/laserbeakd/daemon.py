@@ -489,6 +489,37 @@ def queued_motion_budget_s(profile: MachineProfile, lines: Iterable[str] | None 
     return min(MAX_QUEUED_MOTION_S, budget)
 
 
+DEFAULT_IDLE_WAIT_TIMEOUT_S = 10.0
+MAX_IDLE_WAIT_TIMEOUT_S = 120.0
+
+
+def frame_idle_wait_bound_s(
+    profile: MachineProfile,
+    result: dict | None = None,
+    *,
+    floor_s: float = DEFAULT_IDLE_WAIT_TIMEOUT_S,
+    cap_s: float = MAX_IDLE_WAIT_TIMEOUT_S,
+) -> float:
+    """D9-9: derive `send`'s Idle-wait bound from the job's frame G0 travel at rapid feed."""
+    wa = profile.work_area
+    bbox = (result or {}).get("bbox") or {}
+    x0 = float(bbox.get("x_min", wa.margin_mm))
+    y0 = float(bbox.get("y_min", wa.margin_mm))
+    x1 = float(bbox.get("x_max", wa.x - wa.margin_mm))
+    y1 = float(bbox.get("y_max", wa.y - wa.margin_mm))
+    path_mm = 2.0 * math.hypot(x0, y0) + 2.0 * (abs(x1 - x0) + abs(y1 - y0))
+    gs = profile.grbl_settings or {}
+    rates = [
+        float(gs[k])
+        for k in ("110", "111")
+        if k in gs and isinstance(gs[k], (int, float)) and float(gs[k]) > 0
+    ]
+    rapid_mm_per_min = min(rates) if rates else float(profile.feed_max_mm_per_min)
+    rapid_mm_per_min = max(1.0, rapid_mm_per_min)
+    travel_s = path_mm * 60.0 / rapid_mm_per_min
+    return min(float(cap_s), max(float(floor_s), travel_s))
+
+
 class Daemon:
     def __init__(
         self,
@@ -505,7 +536,7 @@ class Daemon:
         watchdog_no_motion_s: float = 2.0,
         min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
         in_wait_no_motion_s: float | None = None,
-        idle_wait_timeout_s: float = 10.0,
+        idle_wait_timeout_s: float | None = None,
         idle_poll_interval_s: float = 0.05,
     ):
         self.roots = roots.ensure()
@@ -530,7 +561,12 @@ class Daemon:
         # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
         # relative to the awaited motion's commanded feed when that is known.
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
-        self.idle_wait_timeout_s = float(idle_wait_timeout_s)
+        self._idle_wait_explicit = idle_wait_timeout_s is not None
+        self.idle_wait_timeout_s = (
+            DEFAULT_IDLE_WAIT_TIMEOUT_S
+            if idle_wait_timeout_s is None
+            else float(idle_wait_timeout_s)
+        )
         self.idle_poll_interval_s = float(idle_poll_interval_s)
         # LBK-40: last status sample's motion evidence (rate / required rate), attached to
         # the intervention audit record when the beam-on/no-motion rule trips.
@@ -1489,8 +1525,17 @@ class Daemon:
             abort_gen = self._abort_generation
             reset_gen = streamer.reset_generation
             attach_gen = self._attach_generation
+            wait_timeout_s = (
+                self.idle_wait_timeout_s
+                if self._idle_wait_explicit
+                else frame_idle_wait_bound_s(
+                    profile,
+                    folder_check.read_result(),
+                    floor_s=self.idle_wait_timeout_s,
+                )
+            )
             self._wait_for_machine_idle(
-                self.idle_wait_timeout_s,
+                wait_timeout_s,
                 abort_gen=abort_gen,
                 reset_gen=reset_gen,
                 attach_gen=attach_gen,

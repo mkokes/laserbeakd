@@ -17,6 +17,7 @@ from laserbeakd.profiles import (
 )
 
 DEFAULT_MACHINE_ID = "hanboost-t1-pro"
+SEED_VERSION = 1
 
 T1_PRO_DICT: dict = {
     "schema_version": 1,
@@ -190,19 +191,24 @@ class ProfileStore:
         self.roots.ensure()
         machine_path = self.roots.machines_dir / f"{DEFAULT_MACHINE_ID}.json"
         if not machine_path.exists():
-            self.save_machine(MachineProfile.from_dict(T1_PRO_DICT))
+            seeded = json.loads(json.dumps(T1_PRO_DICT))
+            seeded["seed_version"] = SEED_VERSION
+            self.save_machine(MachineProfile.from_dict(seeded))
         else:
             try:
                 existing = json.loads(machine_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 existing = None
             if isinstance(existing, dict):
-                changed = _merge_defaults(existing, T1_PRO_DICT)
-                tr = existing.get("transport")
-                if isinstance(tr, dict) and tr.get("reset_on_open") is True:
-                    tr["reset_on_open"] = T1_PRO_DICT["transport"]["reset_on_open"]
-                    changed = True
-                if changed:
+                sv = existing.get("seed_version", 0)
+                if isinstance(sv, bool) or not isinstance(sv, int):
+                    sv = 0
+                if sv < SEED_VERSION:
+                    _merge_defaults(existing, T1_PRO_DICT)
+                    tr = existing.get("transport")
+                    if isinstance(tr, dict) and tr.get("reset_on_open") is True:
+                        tr["reset_on_open"] = T1_PRO_DICT["transport"]["reset_on_open"]
+                    existing["seed_version"] = SEED_VERSION
                     self.save_machine(MachineProfile.from_dict(existing))
         if not (self.roots.materials_dir / "wood.json").exists():
             self.save_material(MaterialPreset.from_dict(WOOD_DICT))
