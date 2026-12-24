@@ -82,6 +82,14 @@ class RpcError(Exception):
         self.data = data
 
 
+class _IdleGateRefusal(RpcError):
+    """Internal RpcError carrying the audit result for an Idle-gate refusal."""
+
+    def __init__(self, code: int, message: str, audit_result: str):
+        super().__init__(code, message)
+        self.audit_result = audit_result
+
+
 # JSON-RPC error codes used by the daemon
 ERR_PARAMS = -32602
 ERR_PERMISSION = -32001
@@ -140,22 +148,31 @@ class TokenStore:
             }
         return token
 
-    def consume(self, token: str | None, kind: str, scope: Any) -> bool:
+    def _validate_locked(self, token: str | None, kind: str, scope: Any) -> bool:
         if not token:
             return False
         now = self._clock()
+        rec = self._tokens.get(token)
+        if rec is None:
+            return False
+        expires_at = rec.get("expires_at")
+        if expires_at is not None and now > expires_at:
+            del self._tokens[token]
+            return False
+        if rec["kind"] != kind:
+            return False
+        return self._scope_key(kind, rec["scope"]) == self._scope_key(kind, scope)
+
+    def check(self, token: str | None, kind: str, scope: Any) -> bool:
+        """Validate a token without consuming it."""
         with self._lock:
-            rec = self._tokens.get(token)
-            if rec is None:
+            return self._validate_locked(token, kind, scope)
+
+    def consume(self, token: str | None, kind: str, scope: Any) -> bool:
+        with self._lock:
+            if not self._validate_locked(token, kind, scope):
                 return False
-            expires_at = rec.get("expires_at")
-            if expires_at is not None and now > expires_at:
-                del self._tokens[token]
-                return False
-            if rec["kind"] != kind:
-                return False
-            if self._scope_key(kind, rec["scope"]) != self._scope_key(kind, scope):
-                return False
+            assert token is not None
             del self._tokens[token]
             return True
 
@@ -525,6 +542,7 @@ class Daemon:
         self._job_folder: JobFolder | None = None
         self._stream_thread: threading.Thread | None = None
         self._aborted = False
+        self._abort_generation = 0
         self._homed = False
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
@@ -1357,15 +1375,35 @@ class Daemon:
         self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
         return {"job_id": job_id, "lines": lines, "laser_on": False}
 
-    def _wait_for_machine_idle(self, timeout_s: float) -> dict[str, Any]:
-        """LBK-22: gate `send` on machine-status Idle with a bounded poll."""
+    def _wait_for_machine_idle(
+        self,
+        timeout_s: float,
+        *,
+        abort_gen: int,
+        reset_gen: int,
+    ) -> dict[str, Any]:
+        """LBK-22: gate `send` on machine-status Idle with a bounded, abort-aware poll."""
         deadline = time.monotonic() + max(0.0, timeout_s)
         last_state: str | None = None
+
+        def _check_not_aborted(streamer: GrblStreamer | None) -> None:
+            if (
+                self._abort_generation != abort_gen
+                or (streamer is not None and streamer.reset_generation != reset_gen)
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "abort requested while waiting for machine Idle",
+                    "denied:aborted",
+                )
+
         while True:
+            _check_not_aborted(self._streamer)
             with self._serial_lock:
                 streamer = self._streamer
                 if streamer is None or self._serial_lost:
                     raise RpcError(ERR_STATE, "no serial port attached")
+                _check_not_aborted(streamer)
                 try:
                     st = streamer.request_status()
                     self._last_machine_status = st
@@ -1375,18 +1413,24 @@ class Daemon:
                 except (GrblTimeout, GrblDeviceError) as e:
                     last_state = last_state or f"poll_error: {e}"
                     st = None
+            _check_not_aborted(streamer)
             if st is not None:
                 state = str(st.get("state") or "")
                 last_state = state
                 if state == "Idle":
                     return st
                 if state.startswith("Alarm"):
-                    raise RpcError(ERR_STATE, f"machine is in '{state}' state; cannot send")
+                    raise _IdleGateRefusal(
+                        ERR_STATE,
+                        f"machine is in '{state}' state; cannot send",
+                        "denied:alarm",
+                    )
             if time.monotonic() >= deadline:
-                raise RpcError(
+                raise _IdleGateRefusal(
                     ERR_STATE,
                     f"machine did not become Idle within {timeout_s:.1f}s "
                     f"(last state: {last_state!r})",
+                    "denied:not_idle",
                 )
             time.sleep(min(self.idle_poll_interval_s, max(0.0, deadline - time.monotonic())))
 
@@ -1415,7 +1459,8 @@ class Daemon:
                 ERR_STATE,
                 f"job {job_id} was prepared for machine '{job_machine}', active is '{profile.id}'",
             )
-        if not self.tokens.consume(token, "send", {"job_id": job_id, "machine_id": profile.id}):
+        token_scope = {"job_id": job_id, "machine_id": profile.id}
+        if not self.tokens.check(token, "send", token_scope):
             self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
             raise RpcError(
                 ERR_PERMISSION,
@@ -1426,7 +1471,36 @@ class Daemon:
         if not lock.acquire(blocking=False):
             raise RpcError(ERR_BUSY, f"machine '{machine_id}' already has a running job")
         try:
-            self._wait_for_machine_idle(self.idle_wait_timeout_s)
+            streamer = self._streamer
+            if streamer is None:
+                raise RpcError(ERR_STATE, "no serial port attached")
+            abort_gen = self._abort_generation
+            reset_gen = streamer.reset_generation
+            self._wait_for_machine_idle(
+                self.idle_wait_timeout_s,
+                abort_gen=abort_gen,
+                reset_gen=reset_gen,
+            )
+            if (
+                self._abort_generation != abort_gen
+                or self._streamer is None
+                or self._streamer.reset_generation != reset_gen
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "aborted before stream start",
+                    "denied:aborted",
+                )
+            if not self.tokens.consume(token, "send", token_scope):
+                self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
+                raise RpcError(
+                    ERR_PERMISSION,
+                    "missing or invalid single-use send grant for this job/machine",
+                )
+        except _IdleGateRefusal as e:
+            lock.release()
+            self.audit(session.actor, "send", {"job_id": job_id}, e.audit_result, token)
+            raise
         except Exception:
             lock.release()
             raise
@@ -2013,6 +2087,7 @@ class Daemon:
     # ------------------------------------------------------------------ #
     def rpc_abort(self, session: Session, params: dict) -> dict:
         was_streaming = self._state == "streaming"
+        self._abort_generation += 1
         self._aborted = True
         out: dict[str, Any] = {"aborted": True, "was_streaming": was_streaming, "delivered": None}
         if self._streamer is not None:

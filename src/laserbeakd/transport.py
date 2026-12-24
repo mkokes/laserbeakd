@@ -881,6 +881,11 @@ class GrblStreamer:
 
     # --- low level ---
     @property
+    def reset_generation(self) -> int:
+        """Monotonic counter incremented on every abort / signal soft reset."""
+        return self._reset_generation
+
+    @property
     def max_sync_extension_s(self) -> float:
         """Total extension cap (s) of the ok-wait currently applied (LBK-32 / LBK-43)."""
         return self._max_sync_extension_s

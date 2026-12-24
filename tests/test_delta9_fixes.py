@@ -122,12 +122,129 @@ def test_send_times_out_when_machine_never_becomes_idle(tmp_path):
     assert h.daemon._job.lines_done == 0
     assert h.daemon._stream_thread is None
 
-    # Recoverable once machine becomes Idle (slot lock was not leaked)
+    # D9-3: Idle-wait timeout is audited as denied:not_idle
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert any(
+        a.get("action") == "send" and a.get("result") == "denied:not_idle"
+        for a in audits
+    )
+
+    # D9-2: Timeout did not burn the single-use send token — still redeemable once Idle
     h.fakes[0].state = "Idle"
-    tok2 = h.mint("send", {"job_id": job.job_id})
-    res = h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok2})
+    res = h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
     assert res["started"] is True
     assert h.daemon.wait_for_job(timeout=5.0)
+
+
+def test_send_alarm_refusal_audits_and_preserves_token(tmp_path):
+    h = Harness(tmp_path, idle_wait_timeout_s=1.0, idle_poll_interval_s=0.02)
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    h.fakes[0].state = "Alarm:1"
+    with pytest.raises(RpcError) as exc:
+        h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert exc.value.code == ERR_STATE
+    assert "alarm" in exc.value.message.lower()
+
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert any(
+        a.get("action") == "send" and a.get("result") == "denied:alarm"
+        for a in audits
+    )
+
+    # D9-2: Alarm refusal did not burn the single-use send token
+    h.fakes[0].state = "Idle"
+    res = h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert res["started"] is True
+    assert h.daemon.wait_for_job(timeout=5.0)
+
+
+def test_send_abort_during_idle_wait_fails_closed_and_sends_zero_lines(tmp_path):
+    """D9-1: abort during Idle wait must not be swallowed by Ctrl-X making machine Idle."""
+    import threading
+    import time
+
+    # Disable require_homed so we prove the Idle gate (not the homed guard) stops the job
+    h = Harness(
+        tmp_path,
+        fake_cls=_AlwaysRunFake,
+        fake_kwargs={"reset_on_open": False},
+        idle_wait_timeout_s=3.0,
+        idle_poll_interval_s=0.02,
+    )
+    prof = h.daemon._active_profile()
+    prof.homing.require_homed = False
+    h.daemon.store.save_machine(prof)
+
+    s = h.session("machine")
+    reader = h.session("read")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    send_exc: list[BaseException] = []
+
+    def do_send():
+        try:
+            h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+        except BaseException as e:
+            send_exc.append(e)
+
+    t = threading.Thread(target=do_send)
+    t.start()
+    time.sleep(0.25)
+    abort_res = h.daemon.handle(reader, "abort", {})
+    t.join(timeout=5.0)
+    assert not t.is_alive()
+    assert abort_res["aborted"] is True
+
+    assert len(send_exc) == 1 and isinstance(send_exc[0], RpcError)
+    assert send_exc[0].code == ERR_STATE
+    assert h.daemon.state == "armed"
+    assert h.daemon._job is not None
+    assert h.daemon._job.state == "armed"
+    assert h.daemon._job.lines_done == 0
+    assert h.daemon._stream_thread is None
+
+    # Zero job lines written after Ctrl-X (\x18)
+    raw_written = b"".join(h.fakes[0].written)
+    last_reset_idx = raw_written.rfind(b"\x18")
+    assert last_reset_idx != -1
+    after_reset = raw_written[last_reset_idx + 1 :].decode("ascii", errors="replace")
+    for line in SQUARE_13.splitlines():
+        assert line not in after_reset, f"job line {line!r} was sent after Ctrl-X!"
+
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    assert sum(1 for a in audits if a.get("action") == "abort") == 1
+    assert not any(
+        a.get("action") == "send" and a.get("result") == "started"
+        for a in audits
+    )
+    assert any(
+        a.get("action") == "send" and a.get("result") == "denied:aborted"
+        for a in audits
+    )
 
 
 def test_parse_status_and_get_status_resolve_wpos_from_mpos_and_wco(tmp_path):
