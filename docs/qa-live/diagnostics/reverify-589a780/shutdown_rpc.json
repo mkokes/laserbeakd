@@ -1,0 +1,130 @@
+{
+  "start": {
+    "popen_pid": 8888,
+    "info": {
+      "host": "127.0.0.1",
+      "port": 61257,
+      "pid": 29420,
+      "admin_port": 61256
+    },
+    "started_line": {
+      "host": "127.0.0.1",
+      "port": 61257,
+      "pid": 29420,
+      "admin_port": 61256
+    },
+    "stdout": "daemon-run4.stdout.log",
+    "stderr": "daemon-run4.stderr.log",
+    "startup_line": "{\"host\": \"127.0.0.1\", \"port\": 61257, \"pid\": 29420, \"admin_port\": 61256}",
+    "stderr_bytes": 0
+  },
+  "session": {
+    "session_id": "e09f9d94e8db",
+    "level": "read"
+  },
+  "read_level_shutdown": {
+    "method": "shutdown",
+    "ok": false,
+    "code": -32001,
+    "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "status_after_read_shutdown": {
+    "state": "idle",
+    "session_level": "read"
+  },
+  "read_level_grant_access": {
+    "method": "grant_access",
+    "ok": false,
+    "code": -32001,
+    "error": "grant_access is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.0
+  },
+  "read_level_mint_grant": {
+    "method": "mint_grant",
+    "ok": false,
+    "code": -32001,
+    "error": "mint_grant requires access level 'design', session has 'read'",
+    "data": null,
+    "elapsed_s": 0.0
+  },
+  "grant_machine": {
+    "rc": 0,
+    "stdout": {
+      "level": "machine",
+      "session_id": "e09f9d94e8db"
+    },
+    "stderr": ""
+  },
+  "machine_level_shutdown": {
+    "method": "shutdown",
+    "ok": false,
+    "code": -32001,
+    "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "ping_after_refusals": {
+    "method": "ping",
+    "ok": true,
+    "result": {
+      "pong": true,
+      "version": "0.1.0"
+    },
+    "elapsed_s": 0.0
+  },
+  "status_after_machine_shutdown": {
+    "state": "idle",
+    "session_level": "machine"
+  },
+  "fresh_session_shutdown": {
+    "method": "shutdown",
+    "ok": false,
+    "code": -32001,
+    "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "admin_get_status_level": {
+    "method": "get_status",
+    "ok": true,
+    "result": {
+      "state": "idle",
+      "machine_id": "hanboost-t1-pro",
+      "port": null,
+      "attached": false,
+      "homed": false,
+      "machine_status": null,
+      "wpos": null,
+      "mpos": null,
+      "fs": null,
+      "job_id": null,
+      "lines_done": 0,
+      "lines_total": 0,
+      "percent": 0.0,
+      "job_state": null,
+      "current_job": null,
+      "last_job": null,
+      "session_id": "05dc29d128d3",
+      "session_level": "read"
+    },
+    "elapsed_s": 0.001
+  },
+  "admin_shutdown": {
+    "method": "shutdown",
+    "ok": true,
+    "result": {
+      "ok": true,
+      "was_streaming": false
+    },
+    "elapsed_s": 0.001
+  },
+  "json_gone_s": 1.021,
+  "pid_gone_s": 0.146,
+  "exit_total_s": 1.168,
+  "stderr_bytes": 0,
+  "stderr_text": "",
+  "daemon_json_exists": false
+}

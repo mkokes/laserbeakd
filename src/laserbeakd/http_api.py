@@ -18,13 +18,82 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from laserbeakd.daemon import Daemon, Session
+from laserbeakd.daemon import ERR_PERMISSION, TOOL_LEVELS, Daemon, Session
 from laserbeakd.paths import Roots
 from laserbeakd.rpc import dispatch_request
 
 LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
 DEFAULT_HTTP_PORT = 8787
 SESSION_HEADER = "X-Laserbeak-Session"
+
+# LBK-30: methods the HTTP facade may dispatch — exactly the agent MCP tool surface plus
+# `ping` (the liveness probe). The facade used to hand every method name to the daemon at
+# read level, so `{"method": "shutdown"}` with an ephemeral read session could kill the
+# daemon. Admin-only / lifecycle methods (grant_access, mint_grant, shutdown) and internal
+# ones (arm_job) are refused here as well as by the daemon's own access checks, and the
+# per-method access map (TOOL_LEVELS) is enforced at the facade before dispatch.
+HTTP_ALLOWED_METHODS = frozenset(
+    {
+        "ping",
+        "get_status",
+        "get_job",
+        "list_jobs",
+        "detect_device",
+        "probe",
+        "list_machines",
+        "use_machine",
+        "get_profile",
+        "preview",
+        "abort",
+        "prepare_job",
+        "set_profile",
+        "attach",
+        "home",
+        "frame",
+        "send",
+    }
+)
+
+
+def check_http_method(daemon: Daemon, session: Session, method: object) -> dict | None:
+    """Enforce the HTTP facade allowlist + per-method access map.
+
+    Returns a JSON-RPC error object (without `jsonrpc`/`id`) when the method may not be
+    dispatched over HTTP, or None when it may.
+    """
+    if not isinstance(method, str) or method not in HTTP_ALLOWED_METHODS:
+        if isinstance(method, str) and method in TOOL_LEVELS:
+            daemon.audit(
+                session.actor, method, {"level": session.level, "facade": "http"}, "denied:facade"
+            )
+            return {
+                "code": ERR_PERMISSION,
+                "message": f"{method} is not available over the HTTP facade",
+            }
+        return {"code": -32601, "message": f"method not found: {method}"}
+    required = TOOL_LEVELS.get(method, "machine")
+    if not session.has_level(required):
+        daemon.audit(
+            session.actor, method, {"level": session.level, "facade": "http"}, "denied:level"
+        )
+        return {
+            "code": ERR_PERMISSION,
+            "message": (
+                f"{method} requires access level '{required}', session has '{session.level}'"
+            ),
+        }
+    return None
+
+
+def _dispatch(app: HttpApiServer, session: Session, item: Any) -> dict | None:
+    """Gate one JSON-RPC request for the HTTP facade, then dispatch it."""
+    if isinstance(item, dict):
+        err = check_http_method(app.daemon, session, item.get("method"))
+        if err is not None:
+            if item.get("id") is None:
+                return None
+            return {"jsonrpc": "2.0", "id": item.get("id"), "error": err}
+    return dispatch_request(app.daemon, session, item)
 
 
 def http_enabled(roots: Roots) -> bool:
@@ -94,13 +163,11 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if isinstance(req, list):
                 responses = [
-                    r
-                    for r in (dispatch_request(app.daemon, session, item) for item in req)
-                    if r is not None
+                    r for r in (_dispatch(app, session, item) for item in req) if r is not None
                 ]
                 self._json(200, responses)
                 return
-            resp = dispatch_request(app.daemon, session, req)
+            resp = _dispatch(app, session, req)
             self._json(200, resp or {"jsonrpc": "2.0", "id": None, "result": None})
         finally:
             if ephemeral:

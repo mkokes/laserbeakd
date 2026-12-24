@@ -294,9 +294,14 @@ def emit_gcode(
     feed_max: float,
     header_lines: list[str] | None = None,
 ) -> str:
-    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F capped at feed_max."""
+    """Emit GRBL laser G-code: clamped envelope, S on machine scale, F capped at feed_max.
+
+    LBK-34: the feed is used as requested. Only the machine's `feed_max` is a hard limit
+    (clamped down); a feed below the profile's `min_feed_mm_per_min` is honoured and
+    flagged in preflight by `prepare_job` — never silently raised.
+    """
     power = min(max(float(power_s), 0.0), float(s_max))
-    feed = min(max(float(feed_mm_per_min), 1.0), float(feed_max))
+    feed = min(max(float(feed_mm_per_min), 1e-3), float(feed_max))
     passes = max(int(passes), 1)
     safe = clamp_fitted(fitted, bed_x, bed_y, margin)
     lines: list[str] = []
@@ -554,6 +559,71 @@ def load_subpaths(
     return subpaths, mode
 
 
+def _check_number(
+    name: str,
+    value: object,
+    *,
+    allow_none: bool = True,
+    positive: bool = False,
+    non_negative: bool = False,
+) -> float | None:
+    """Validate one numeric prepare_job argument up front (LBK-39)."""
+    if value is None:
+        if allow_none:
+            return None
+        raise ArtworkError(f"{name} is required")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ArtworkError(f"{name} must be a number, got {type(value).__name__}")
+    out = float(value)
+    if not math.isfinite(out):
+        raise ArtworkError(f"{name} must be a finite number, got {value!r}")
+    if positive and out <= 0:
+        raise ArtworkError(f"{name} must be > 0, got {value!r}")
+    if non_negative and out < 0:
+        raise ArtworkError(f"{name} must be >= 0, got {value!r}")
+    return out
+
+
+def validate_prepare_args(
+    *,
+    source: object,
+    machine_id: object = None,
+    material: object = "wood",
+    material_id: object = None,
+    thickness_mm: object = None,
+    size_mm: object = None,
+    mode: object = None,
+    threshold: object = 128,
+    min_dot_mm: object = DEFAULT_MIN_DOT_MM,
+    tolerance_mm: object = 0.05,
+    slug: object = None,
+) -> dict:
+    """Validate prepare_job's caller-supplied arguments before any job folder exists (LBK-39).
+
+    Raises ArtworkError naming the offending parameter, so a rejected request (bad type or
+    out-of-range value) never creates or leaves behind an orphan job folder.
+    """
+    if isinstance(source, Path):
+        pass
+    elif not (isinstance(source, str) and source.strip()):
+        raise ArtworkError(f"source must be a path string, got {type(source).__name__}")
+    for name, val in (("machine_id", machine_id), ("material_id", material_id), ("slug", slug)):
+        if val is not None and (not isinstance(val, str) or not val.strip()):
+            raise ArtworkError(f"{name} must be a non-empty string, got {val!r}")
+    if not isinstance(material, str) or not material.strip():
+        raise ArtworkError(f"material must be a non-empty string, got {material!r}")
+    if mode is not None and not isinstance(mode, str):
+        raise ArtworkError(f"mode must be a string, got {type(mode).__name__}")
+    if isinstance(threshold, bool) or not isinstance(threshold, int):
+        raise ArtworkError(f"threshold must be an integer, got {type(threshold).__name__}")
+    return {
+        "size_mm": _check_number("size_mm", size_mm, positive=True),
+        "thickness_mm": _check_number("thickness_mm", thickness_mm, non_negative=True),
+        "min_dot_mm": _check_number("min_dot_mm", min_dot_mm, allow_none=False, positive=True),
+        "tolerance_mm": _check_number("tolerance_mm", tolerance_mm, allow_none=False, positive=True),
+    }
+
+
 def prepare_job(
     roots: Roots,
     source: str | Path,
@@ -575,6 +645,24 @@ def prepare_job(
     """Deterministic source → fitted G-code + preview + result.json in a job folder."""
     roots = roots.ensure()
     store = store or ProfileStore(roots)
+    # LBK-39: validate every caller-supplied parameter BEFORE a job folder exists, so a
+    # rejected request never leaves an orphan folder behind (it used to leave input.svg)
+    checked = validate_prepare_args(
+        source=source,
+        machine_id=machine_id,
+        material=material,
+        material_id=material_id,
+        thickness_mm=thickness_mm,
+        size_mm=size_mm,
+        mode=mode,
+        threshold=threshold,
+        min_dot_mm=min_dot_mm,
+        tolerance_mm=tolerance_mm,
+        slug=slug,
+    )
+    size_mm = checked["size_mm"]
+    thickness_mm = checked["thickness_mm"]
+    min_dot_mm = checked["min_dot_mm"]
     machine_id = machine_id or store.get_active_machine_id()
     if not machine_id:
         raise ArtworkError("no active machine selected")
@@ -609,29 +697,61 @@ def prepare_job(
     )
     # work from the job's own input copy (never mutate the caller's file)
     job_input = job.input_file
-    assert job_input is not None
-
-    wa = machine.work_area
-    avail_w = wa.x - 2 * wa.margin_mm
-    avail_h = wa.y - 2 * wa.margin_mm
-
+    if job_input is None:
+        shutil.rmtree(job.path, ignore_errors=True)
+        raise ArtworkError(f"job folder for {src.name} has no input copy")
     try:
-        subpaths, resolved_mode = load_subpaths(
+        return _fill_job_folder(
+            roots,
+            job,
             job_input,
+            src,
+            machine,
+            preset,
             mode=mode,
-            tmp_dir=roots.tmp_dir,
             threshold=threshold,
             min_dot_mm=min_dot_mm,
-            avail_w=avail_w,
-            avail_h=avail_h,
             size_mm=size_mm,
+            now=now,
         )
     except ArtworkError:
+        # LBK-39: any rejected/failed prepare leaves no orphan job folder behind
         shutil.rmtree(job.path, ignore_errors=True)
         raise
     except Exception as e:
         shutil.rmtree(job.path, ignore_errors=True)
-        raise ArtworkError(f"failed to load artwork: {e}") from e
+        raise ArtworkError(f"failed to prepare job: {type(e).__name__}: {e}") from e
+
+
+def _fill_job_folder(
+    roots: Roots,
+    job,
+    job_input: Path,
+    src: Path,
+    machine: MachineProfile,
+    preset: MaterialPreset,
+    *,
+    mode: str | None,
+    threshold: int,
+    min_dot_mm: float,
+    size_mm: float | None,
+    now: datetime | None,
+) -> dict:
+    """Build the G-code/preview/result for an already-created job folder (LBK-39 split)."""
+    wa = machine.work_area
+    avail_w = wa.x - 2 * wa.margin_mm
+    avail_h = wa.y - 2 * wa.margin_mm
+
+    subpaths, resolved_mode = load_subpaths(
+        job_input,
+        mode=mode,
+        tmp_dir=roots.tmp_dir,
+        threshold=threshold,
+        min_dot_mm=min_dot_mm,
+        avail_w=avail_w,
+        avail_h=avail_h,
+        size_mm=size_mm,
+    )
 
     # raster_runs() already maps pixel row 0 to the top of the coordinate space, so
     # raster scanlines must not be Y-flipped a second time (SVG/potrace are y-down and are).
@@ -640,7 +760,36 @@ def prepare_job(
         subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm, no_flip=raster_mode
     )
     power_s = min(float(preset.power_s), float(machine.s_scale.max))
-    feed = min(float(preset.feed_mm_per_min), float(machine.feed_max_mm_per_min))
+    # LBK-34: never silently rewrite the preset's feed. LBK-28's job-derived ok-wait budget
+    # already covers a job slower than the profile floor, so the clamp up to
+    # `min_feed_mm_per_min` is gone: the requested feed is used (only the machine's hard
+    # `feed_max_mm_per_min` clamps it down) and a feed below the profile's declared floor
+    # is surfaced as a preflight warning + gcode header note instead of a silent override.
+    feed = float(preset.feed_mm_per_min)
+    feed_warnings: list[dict] = []
+    if feed < float(machine.min_feed_mm_per_min):
+        feed_warnings.append(
+            {
+                "code": "feed_below_min_feed",
+                "message": (
+                    f"preset feed F{feed:g} mm/min is below the profile's "
+                    f"min_feed_mm_per_min={machine.min_feed_mm_per_min:g} mm/min; "
+                    f"using F{feed:g} as requested (slower burn, more energy per mm)"
+                ),
+            }
+        )
+    if feed > float(machine.feed_max_mm_per_min):
+        feed_warnings.append(
+            {
+                "code": "feed_clamped_to_feed_max",
+                "message": (
+                    f"preset feed F{preset.feed_mm_per_min:g} exceeds "
+                    f"feed_max_mm_per_min={machine.feed_max_mm_per_min:g}; "
+                    f"clamped down to F{machine.feed_max_mm_per_min:g}"
+                ),
+            }
+        )
+        feed = float(machine.feed_max_mm_per_min)
     passes = int(preset.passes)
     est = estimate_time_s(fitted, feed, passes)
     bbox = fitted_bbox(fitted)
@@ -655,12 +804,20 @@ def prepare_job(
         # raster scanlines are always open line runs — only vector sources have real "open paths"
         check_open_paths=resolved_mode in ("vector", "vectorize"),
     )
+    if feed_warnings:
+        # LBK-34: feed deviations are operator-visible, not silent
+        warnings = [w["message"] for w in feed_warnings]
+        pre["issues"] = list(pre["issues"]) + feed_warnings
+        pre["issues_found"] = len(pre["issues"])
+        pre["summary"] = f"{pre['issues_found']} issues found"
+        pre["warnings"] = warnings
     header = [
         f"laserbeakd from {src.name}",
         f"machine {machine.id} | bed {wa.x:g} x {wa.y:g} mm | margin {wa.margin_mm:g} mm",
         f"artwork {w_mm:.2f} x {h_mm:.2f} mm | scale {scale:.4f} | mode {resolved_mode}",
         f"preset {preset.id} | power S{power_s:g} of ${machine.s_scale.max:g} | feed F{feed:g} mm/min | passes {passes}",
     ]
+    header += [f"WARNING: {w['message']}" for w in feed_warnings]
     gcode = emit_gcode(
         fitted,
         power_s=power_s,
@@ -677,7 +834,6 @@ def prepare_job(
         gcode, wa.x, wa.y, wa.margin_mm, machine.s_scale.max, machine.feed_max_mm_per_min
     )
     if clamp_issues:
-        shutil.rmtree(job.path, ignore_errors=True)
         raise ArtworkError(f"generated G-code violates envelope clamp: {clamp_issues[:3]}")
 
     job.gcode_path.write_text(gcode, encoding="ascii", newline="\n")
@@ -708,6 +864,7 @@ def prepare_job(
         "line_count": line_count,
         "est_time_s": est,
         "preflight": pre,
+        "warnings": [w["message"] for w in feed_warnings],
         "work_area": {"x": wa.x, "y": wa.y, "margin_mm": wa.margin_mm, "origin": wa.origin},
         "gcode_sha256": hashlib.sha256(gcode.encode("ascii")).hexdigest(),
         "preview": preview_meta,

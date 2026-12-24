@@ -1,0 +1,5 @@
+=== System log 17:50-18:10 (all providers) ===
+17:54:47  [Information] Microsoft-Windows-IsolatedUserMode (2) id=2  Secure Trustlet Id 6 and Pid 16664 stopped with status STATUS_SUCCESS.
+17:57:27  [Information] Service Control Manager (7045) id=7045  A service was installed in the system.  Service Name:  CTIIO Service File Name:  C:\WINDOWS\system32\drivers\ctiio64.sys Service Type:  kernel mode driver Service Start Type:  dema
+17:57:27  [Error] Service Control Manager (7000) id=7000  The CTIIO service failed to start due to the following error:  The system cannot find the file specified.
+=== Kernel-PnP / USB (last 40 min) ===

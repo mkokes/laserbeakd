@@ -1,0 +1,127 @@
+{
+  "daemon_json": {
+    "host": "127.0.0.1",
+    "port": 56746,
+    "pid": 26440,
+    "admin_port": 56745
+  },
+  "pid_popen_check": null,
+  "session": {
+    "session_id": "c41958cd09cb",
+    "level": "read"
+  },
+  "status_before_shutdown": {
+    "state": "idle",
+    "attached": true,
+    "homed": false,
+    "link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "machine_status_stale": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "Ov": "100,100,100"
+      }
+    },
+    "mpos": [
+      23.795,
+      32.496,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_state": "aborted"
+  },
+  "read_level_shutdown": {
+    "method": "shutdown",
+    "ok": false,
+    "code": -32001,
+    "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.003
+  },
+  "status_after_read_shutdown": {
+    "state": "idle",
+    "session_level": "read"
+  },
+  "read_level_grant_access": {
+    "method": "grant_access",
+    "ok": false,
+    "code": -32001,
+    "error": "grant_access is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "session2": {
+    "session_id": "7017e5c7e8a4",
+    "level": "read"
+  },
+  "grant_machine": {
+    "rc": 0,
+    "stdout": {
+      "level": "machine",
+      "session_id": "7017e5c7e8a4"
+    },
+    "stderr": ""
+  },
+  "machine_level_shutdown": {
+    "method": "shutdown",
+    "ok": false,
+    "code": -32001,
+    "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "ping_after_refusals": {
+    "method": "ping",
+    "ok": true,
+    "result": {
+      "pong": true,
+      "version": "0.1.0"
+    },
+    "elapsed_s": 0.0
+  },
+  "status_after_machine_shutdown": {
+    "state": "idle",
+    "session_level": "machine"
+  },
+  "admin_ping": {
+    "method": "ping",
+    "ok": true,
+    "result": {
+      "pong": true,
+      "version": "0.1.0"
+    },
+    "elapsed_s": 0.0
+  },
+  "admin_shutdown": {
+    "method": "shutdown",
+    "ok": true,
+    "result": {
+      "ok": true,
+      "was_streaming": false
+    },
+    "elapsed_s": 0.002
+  },
+  "json_gone_s": 0.677,
+  "pid_gone_s": 0.156,
+  "exit_total_s": 0.835,
+  "stderr_bytes": 0,
+  "stderr_text": "",
+  "daemon_json_exists": false
+}

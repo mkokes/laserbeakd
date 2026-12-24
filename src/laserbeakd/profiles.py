@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _VIDPID_RE = re.compile(r"^[0-9A-Fa-f]{4}$")
+# LBK-26: a sane floor for `min_feed_mm_per_min`. It is the basis of the queued-motion
+# budget (bed traversal / min_feed): an effectively-zero value would make the budget
+# meaningless and mark a parked head as a legitimate slow move. LBK-38(e): a positive
+# value below the floor (a pre-LBK-26 profile, e.g. min_feed 5) is clamped to the floor
+# with a UserWarning instead of failing to load; non-positive / non-numeric still fail.
+MIN_FEED_FLOOR_MM_PER_MIN = 10.0
 
 
 class ValidationError(ValueError):
@@ -229,8 +236,29 @@ class MachineProfile:
         if p.feed_max_mm_per_min <= 0:
             raise ValidationError("feed_max_mm_per_min: must be positive")
         min_feed = d.get("min_feed_mm_per_min", 60.0)
-        if isinstance(min_feed, bool) or not isinstance(min_feed, (int, float)) or min_feed <= 0:
-            raise ValidationError("min_feed_mm_per_min: must be a number > 0")
+        if isinstance(min_feed, bool) or not isinstance(min_feed, (int, float)):
+            raise ValidationError("min_feed_mm_per_min: must be a number")
+        if float(min_feed) <= 0:
+            raise ValidationError(
+                f"min_feed_mm_per_min: must be positive (got {min_feed!r})"
+            )
+        if float(min_feed) < MIN_FEED_FLOOR_MM_PER_MIN:
+            # LBK-38(e): the >= 10 mm/min floor used to reject previously valid profiles
+            # (e.g. min_feed 5) with a ValidationError on load. Accept and clamp with a
+            # warning so existing configs keep loading; migrate the file to the floor.
+            warnings.warn(
+                f"min_feed_mm_per_min {min_feed!r} is below the {MIN_FEED_FLOOR_MM_PER_MIN:g} "
+                f"mm/min floor; clamping to {MIN_FEED_FLOOR_MM_PER_MIN:g} "
+                f"(migrate config/machines/{p.id}.json)",
+                UserWarning,
+                stacklevel=2,
+            )
+            min_feed = MIN_FEED_FLOOR_MM_PER_MIN
+        if float(min_feed) > float(p.feed_max_mm_per_min):
+            raise ValidationError(
+                f"min_feed_mm_per_min: must be <= feed_max_mm_per_min={p.feed_max_mm_per_min:g} "
+                f"(got {min_feed!r})"
+            )
         p.min_feed_mm_per_min = float(min_feed)
         raw_settings = d.get("grbl_settings", {}) or {}
         if not isinstance(raw_settings, dict):

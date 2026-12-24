@@ -56,7 +56,15 @@ tmp/
   (`drain`/`nudge`/`soft_reset`/empty), `reset_used` and `timings` (`settle_s`,
   `drain_s`, `banner_s`, `first_response_s`, `total_s`). A DTR/RTS toggle on this
   board only produces garbage boot output — do not rely on it. Disable sleep /
-  USB selective suspend during long jobs.
+  USB selective suspend during long jobs. `probe` is therefore **not read-only**: it can
+  send one Ctrl-X soft reset, so the daemon refuses it while a job is running or against
+  the port it already owns (detach first; aliases like `\\.\COM8` and
+  `/dev/serial/by-id/...` are resolved before the compare), serialises it with the serial
+  lock (attach/detach take the same lock; `get_status` never blocks on it — it returns the
+  cached sample flagged `machine_status_stale`), validates `baud` numerically against
+  1–4 000 000 and clamps its `timeout`/`settle`, audits it with the requesting
+  `session_id` (`result: soft_reset` when 0x18 was sent) and clears the daemon's `homed`
+  flag whenever a reset was actually sent.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears
@@ -65,18 +73,30 @@ tmp/
 Verified device: Hanboost T1 Pro, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`),
 115200 baud, LF-only line endings, 55×55 mm bed, `$30=1000`, `$32=1`, origin bottom-left.
 
+Machine profiles carry `min_feed_mm_per_min` (slowest feed the machine is qualified to run;
+it bounds the queued-motion budget). It must be positive and at least 10 mm/min: a
+pre-LBK-26 profile that declares a positive value below the floor (e.g. `5`) still loads —
+it is clamped to 10 mm/min with a `UserWarning` telling you to migrate the file — while
+zero, negative and non-numeric values are rejected. `min_feed_mm_per_min` above
+`feed_max_mm_per_min` is rejected.
+
 ## Daemon & JSON-RPC surface
 
 `laserbeakd serve` runs the daemon and exposes newline-delimited **JSON-RPC 2.0 over
 loopback TCP** (`127.0.0.1`, ephemeral port by default; loopback only, never a public
 interface). Loopback TCP is the one local-IPC mechanism identical on Windows, Linux and
 macOS. The bound endpoint is published in `<data_root>/daemon.json`
-(`{"host": "127.0.0.1", "port": ..., "pid": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+(`{"host": "127.0.0.1", "port": ..., "pid": ..., "admin_port": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+With the HTTP facade enabled (`--http` or `settings.http_enabled`) the facade endpoint is
+published there too as `"http": {"host": "127.0.0.1", "port": ...}` (or `http_error`).
 
 Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_machine`,
 `get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
 `preview`, `home`, `frame`, `send`, `abort`, `shutdown`, plus the admin-only
 `grant_access`/`mint_grant` (refused on the agent socket; CLI admin port only).
+`shutdown` is admin-only too: like the grant methods it is refused on the agent socket
+and the HTTP facade (it is a lifecycle action, not an always-live safety action — `abort`
+is the always-live one), and its audit record names the requesting session id.
 
 Sessions start at access level `read`; a human raises a session to `design` or `machine`
 via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
@@ -86,22 +106,76 @@ A per-machine slot lock refuses concurrent sends.
 
 Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
 grants are single-use and expire; every streamed line is re-checked for the envelope,
-S/F caps and homed-before-move; a stopped-sender watchdog (client disconnect, `ok`
+S/F caps and homed-before-move (`S <= 0` and `F <= 0` are both refused on laser-on/motion
+lines); a stopped-sender watchdog (client disconnect, `ok`
 timeout, or status showing beam-on with no motion) does feed-hold → M5 → soft reset and
 records the offending line; `frame` is a beam-off G0 trace; there is no standalone
-fire/laser-on tool. `abort` works at any access level and any state: feed hold → soft
-reset, logged once in the job's `evidence.log`, and a `ok` that arrives after the reset
-is never counted as a completed line (`lines_ok` never exceeds `lines_done`).
+fire/laser-on tool. An unparseable status report (`<Run|MPos:1.0,zzz,0.0|…>`, wire noise)
+is treated as a failed sample: counted and skipped, never an exception out of the read
+loop, and three in a row fail the wait closed as a device error. The stream worker catches
+every exception and settles fail-closed — only a clean, complete stream ends `done`/`Idle`;
+anything else runs the watchdog intervention and ends in an error state. `abort` works at
+any access level and any state: feed hold → soft reset, logged once in the job's
+`evidence.log`, and an `ok` that arrives after the reset is never counted as a completed
+line (`lines_ok` never exceeds `lines_done`).
 `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
+
+Serial loss (USB unplug, handle closed) is state hygiene, not just an error: `get_status`
+reports `attached: false`, `link: "lost"`, `serial_lost: true` with the error, `homed`
+cleared and no cached machine status (a dead link never serves a stale `Run / FS 0,150`);
+one `serial_lost` audit record is written, a best-effort fail-closed intervention (feed
+hold → M5 → soft reset) is attempted on the dead handle and recorded, the job settles
+`end_state: Error`, and `abort` reports `delivered: false` with the error instead of a
+silent success. Commands that need the controller are refused (`-32004`, "serial link
+lost") until the port is re-attached.
 
 The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
 for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
 beam on) until the planner has drained, so the wait for such a line is the base
 `stream_timeout` plus the estimated execution time of the motion already sent (segment
-time from the G-code geometry and feed). That estimate is capped at a full bed traversal
-at the profile's `min_feed_mm_per_min`, which bounds both a legitimate trailing `M5` and
-dead-board detection. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for
-queued motion.
+time from the G-code geometry and feed). That estimate is capped at the larger of a full
+bed traversal at the profile's `min_feed_mm_per_min` and the job's own queued motion time
+at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling — so
+dead-board detection is bounded on every profile, and a legitimate slow-feed job is not
+timed out by a profile-only budget. While such a wait is in progress the streamer polls
+`?`: if the controller reports the beam on (S > 0) with no meaningful motion for the
+no-motion threshold, the daemon intervenes exactly like the watchdog (feed hold → M5 →
+soft reset, `_homed` cleared). The threshold is 2 s between lines and, inside an extended
+ok-wait, at least `max(5 s, stream_timeout)` — the only live ok-latency measurement with
+the beam on (a force-synced `G1 F300` acked after 2.115 s, of which only ~0.25 s can be
+motion) sits well below it, so a healthy burn has real headroom.
+Motion means *meaningful progress*: the head must advance by more than the reported
+position quantisation (0.005 mm) at **half the speed the job commanded** for the motion
+being waited on (the slowest G1 feed among the motion still queued, tracked by the
+streamer's motion model), clamped to `max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`.
+It is not a fixed floor: a legitimate slow preset (F10…F27, honoured as requested since
+LBK-34) is measured
+against its own feed and completes, while the 0.5 mm/s ceiling keeps the LBK-32 bar for
+fast jobs (the relative rule only ever lowers it). The same rule applies to the 2 s
+between-line poll and to the in-wait observer. A pair of 0.001 mm ticks is not progress;
+a head that stops trips the rule, and so does a head far slower than commanded (commanded
+F300 = 5 mm/s, observed 0.3 mm/s — the real creeping-head case). An absurdly slow command
+(F0.001 → ~1.7e-5 mm/s) floors at 0.05 mm/s = 3 mm/min, so the T1 Pro fork's clamped
+0.363 mm/s creep is far faster than commanded and completes normally — the 1 mm `F0.001`
+"parked-head" fixture is a very slow legitimate move, not a stall. A report with no
+position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
+than stationary: the reported feed is used instead (at least half the commanded feed, or
+10 mm/min when the commanded feed is unknown), so a job at a real feed still completes
+while a zero-feed head still trips; on such a board the rule is only a feed heuristic (a
+board that reports a non-zero feed while parked would not trip it). The wait may run past
+the ceiling only while the controller reports such progress, and the total extension is
+capped at `max(60 s, 2 x the job's own commanded motion time)` — a 54 mm line at F30
+(108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing" board
+still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
+Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
+intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
+broken audit sink cannot leave the beam on.
+
+What the beam-on/no-motion rule can be proven with: a live stall cannot be produced by
+allowed job G-code (`G4` dwell lines are rejected by the stream guard, and the `F0.001`
+fixture is not a stall), so the stopped-head and under-speed trips are exercised on the
+fake serial harness (`tests/test_delta4_fixes.py`). A live pass can prove that a beam-on
+job moving as commanded — including a slow preset — completes.
 
 ## MCP facade, HTTP API, CLI
 
@@ -123,7 +197,8 @@ Tools: `get_status`, `get_job`, `list_jobs`, `detect_device`, `probe`, `list_mac
 Elevation and consent grants are **human-only** and are not exposed as MCP tools. The
 daemon listens on a separate loopback **admin port** (published as `admin_port` in
 `daemon.json`) used only by the CLI admin commands; the agent-facing socket refuses
-`grant_access`/`mint_grant`. The agent's `get_status` returns its `session_id`:
+`grant_access`/`mint_grant` and `shutdown` (all three are admin-channel only). The
+agent's `get_status` returns its `session_id`:
 
 ```bash
 laserbeakd grant design --session <session_id>    # or machine
@@ -134,6 +209,11 @@ laserbeakd mint-grant set-profile --machine-id hanboost-t1-pro --delta '{"30": 9
 HTTP/JSON facade (loopback only, `127.0.0.1`, **disabled unless enabled**): set
 `"settings": {"http_enabled": true}` in `config/active.json` or run `laserbeakd serve --http`
 (port 8787 default). `POST /rpc` takes a JSON-RPC 2.0 body, `GET /health` is liveness.
+The facade dispatches only the 16 agent tools plus `ping`, and enforces the same
+per-method access map as the daemon: admin/lifecycle methods (`shutdown`, `grant_access`,
+`mint_grant`) and internal ones (`arm_job`) are refused (`-32001`, audited as
+`denied:facade`), unknown method names are refused (`-32601`), and sessions still start at
+`read` (human elevation via the CLI admin port).
 
 CLI (`laserbeakd` or `laserbeak`):
 
@@ -154,9 +234,17 @@ SVG is parsed/flattened/fitted (Y-flipped for bottom-left origin), rasters are c
 their dark-pixel bbox then dithered (Floyd-Steinberg) or thresholded (or vectorized with
 the optional `potrace` CLI, detected at startup — clear error if missing). Material presets
 carry `thickness_mm` + `match` keys and are auto-selected by material/thickness/machine.
-Power is clamped to `$30`, feed to `$110/$111`, coordinates to the bed minus margin.
+Power is clamped to `$30`, coordinates to the bed minus margin, and the feed is capped at
+the machine's `feed_max_mm_per_min` (`$110/$111`). The feed is **never silently raised**: a
+preset slower than the profile's `min_feed_mm_per_min` is used as requested and surfaced
+as a `feed_below_min_feed` preflight issue, a `result.warnings` entry, a `preview` issue and
+a `; WARNING:` line in the G-code header (a feed above `feed_max` is clamped down and
+flagged the same way).
 `preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
-open paths, sub-minimum dots, out-of-bounds bbox, long jobs).
+open paths, sub-minimum dots, out-of-bounds bbox, long jobs). Request parameters are
+validated before a job folder is created: a bad type or out-of-range value (e.g. a
+non-numeric `size_mm`) is a `-32602` params error naming the field, and a rejected or
+failed prepare never leaves an orphan job folder behind.
 
 ## Tests
 

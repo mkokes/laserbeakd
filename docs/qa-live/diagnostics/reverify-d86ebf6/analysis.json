@@ -1,0 +1,1264 @@
+{
+  "probe": {
+    "wall_s": 2.338,
+    "elapsed_s": 2.338,
+    "banner": "Grbl 1.1h",
+    "banner_source": "soft_reset",
+    "reset_used": true,
+    "timings": {
+      "settle_s": 1.5,
+      "drain_s": 1.61,
+      "banner_s": 2.243,
+      "total_s": 2.336,
+      "first_response_s": 2.228
+    },
+    "status_raw": "<Idle|MPos:0.000,0.000,0.000|FS:0,0|WCO:0.000,0.000,0.000>",
+    "settings_count": 53,
+    "info": {
+      "MSG": "TELNET Started 8080"
+    },
+    "version": "",
+    "producer": "",
+    "homed_after": false,
+    "attached_after": false
+  },
+  "probe_gating": {
+    "baud_abc": {
+      "ok": false,
+      "code": -32602,
+      "error": "baud must be an integer, got 'abc'",
+      "elapsed_s": 0.001
+    },
+    "baud_zero": {
+      "ok": false,
+      "code": -32602,
+      "error": "baud must be between 1 and 4000000, got 0",
+      "elapsed_s": 0.001
+    },
+    "attached_plain": {
+      "ok": false,
+      "code": -32003,
+      "error": "probe refused on 'COM8': the daemon owns that port; detach first",
+      "elapsed_s": 0.002
+    },
+    "attached_dotslash": {
+      "ok": false,
+      "code": -32003,
+      "error": "probe refused on '\\\\\\\\.\\\\COM8': the daemon owns that port; detach first",
+      "elapsed_s": 0.002
+    },
+    "attached_slashslash": {
+      "ok": false,
+      "code": -32003,
+      "error": "probe refused on '//./COM8': the daemon owns that port; detach first",
+      "elapsed_s": 0.001
+    },
+    "attached_dotslash_lower": {
+      "ok": false,
+      "code": -32003,
+      "error": "probe refused on '\\\\\\\\.\\\\com8': the daemon owns that port; detach first",
+      "elapsed_s": 0.001
+    },
+    "homed_after": true,
+    "attached_after": true
+  },
+  "attach": {
+    "attach_s": 1.613,
+    "attach_wall_s": 1.613,
+    "home_s": 3.203,
+    "home_wall_s": 3.203,
+    "status_after_home": {
+      "state": "idle",
+      "attached": true,
+      "homed": true,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "link": "attached",
+      "serial_lost": false,
+      "serial_error": null,
+      "machine_status_stale": false
+    }
+  },
+  "status_schema": {
+    "keys": [
+      "attached",
+      "current_job",
+      "fs",
+      "homed",
+      "job_id",
+      "job_state",
+      "last_job",
+      "lines_done",
+      "lines_total",
+      "link",
+      "machine_id",
+      "machine_status",
+      "machine_status_stale",
+      "mpos",
+      "percent",
+      "port",
+      "serial_error",
+      "serial_lost",
+      "session_id",
+      "session_level",
+      "state",
+      "wpos"
+    ],
+    "after_home_link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "machine_status_stale": false
+  },
+  "prepare": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "mode": "vector",
+    "power_s": 150.0,
+    "feed_mm_per_min": 300.0,
+    "passes": 1,
+    "size_mm": [
+      10.0,
+      10.0
+    ],
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "line_count": 13,
+    "est_time_s": 15.91,
+    "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298",
+    "warnings": null,
+    "preflight": {
+      "issues_found": 0,
+      "issues": [],
+      "inside_bed": true,
+      "est_time_s": 15.91,
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "summary": "0 issues found"
+    }
+  },
+  "preview": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184838-lbk9-square-10mm\\preview.png",
+    "preview_exists": true,
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "size_mm": [
+      10.0,
+      10.0
+    ],
+    "est_time_s": 15.91,
+    "inside_bed": true,
+    "issues_found": 0,
+    "issues": [],
+    "summary": "0 issues found",
+    "verdict": "inside bed"
+  },
+  "frame": {
+    "laser_on": false,
+    "lines": [
+      "G21",
+      "G90",
+      "M5",
+      "G0 X22.500 Y22.500",
+      "G0 X32.500 Y22.500",
+      "G0 X32.500 Y32.500",
+      "G0 X22.500 Y32.500",
+      "G0 X22.500 Y22.500",
+      "G0 X0.000 Y0.000"
+    ],
+    "elapsed_s": 0.052,
+    "idle_wait_s": 5.884,
+    "traced_min": [
+      0.0,
+      0.0
+    ],
+    "traced_max": [
+      32.496,
+      32.496
+    ],
+    "samples": 101
+  },
+  "burn": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "send": 0.004,
+    "send_result": {
+      "job_id": "20261223-184838-lbk9-square-10mm",
+      "started": true,
+      "lines_total": 13
+    },
+    "job_timeline": [
+      {
+        "t": 0.005,
+        "state": "streaming",
+        "lines_done": 0,
+        "lines_total": 13,
+        "percent": 0.0,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.022,
+        "state": "streaming",
+        "lines_done": 2,
+        "lines_total": 13,
+        "percent": 15.4,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.031,
+        "state": "streaming",
+        "lines_done": 4,
+        "lines_total": 13,
+        "percent": 30.8,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.04,
+        "state": "streaming",
+        "lines_done": 6,
+        "lines_total": 13,
+        "percent": 46.2,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 2.167,
+        "state": "streaming",
+        "lines_done": 7,
+        "lines_total": 13,
+        "percent": 53.8,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 2.175,
+        "state": "streaming",
+        "lines_done": 8,
+        "lines_total": 13,
+        "percent": 61.5,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 2.184,
+        "state": "streaming",
+        "lines_done": 9,
+        "lines_total": 13,
+        "percent": 69.2,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 2.192,
+        "state": "streaming",
+        "lines_done": 11,
+        "lines_total": 13,
+        "percent": 84.6,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 10.282,
+        "state": "streaming",
+        "lines_done": 12,
+        "lines_total": 13,
+        "percent": 92.3,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 10.299,
+        "state": "done",
+        "lines_done": 13,
+        "lines_total": 13,
+        "percent": 100.0,
+        "end_state": "Idle",
+        "errors": []
+      }
+    ],
+    "final_job": {
+      "job_id": "20261223-184838-lbk9-square-10mm",
+      "state": "done",
+      "lines_done": 13,
+      "lines_total": 13,
+      "percent": 100.0,
+      "errors": [],
+      "end_state": "Idle"
+    },
+    "evidence_stats": {
+      "lines": 28,
+      "gt_lines": 13,
+      "ok_lines": 13,
+      "status_lines": 0,
+      "watchdog_lines": [],
+      "intervene_lines": [],
+      "head": [
+        "# job 20261223-184838-lbk9-square-10mm machine hanboost-t1-pro lines 13",
+        "> G21",
+        "ok"
+      ],
+      "tail": [
+        "> G0 X0.000 Y0.000",
+        "ok",
+        "# done lines_ok=13 lines_total=13 errors=0 duration_s=10.29 end_state=Idle"
+      ]
+    },
+    "result_runtime": {
+      "state": "done",
+      "end_state": "Idle",
+      "lines_ok": 13,
+      "lines_total": 13,
+      "errors": [],
+      "duration_s": 10.294
+    },
+    "in_wait": {
+      "window": [
+        2.227,
+        10.198
+      ],
+      "samples": 80,
+      "distinct_cache_updates": 35,
+      "first": {
+        "t": 2.227,
+        "lines_done": 11,
+        "job_state": "streaming",
+        "ms": "Idle",
+        "mpos": [
+          22.501,
+          32.496,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "spindle": 150.0
+      },
+      "last": {
+        "t": 10.198,
+        "lines_done": 11,
+        "job_state": "streaming",
+        "ms": "Run",
+        "mpos": [
+          22.501,
+          31.718,
+          0.0
+        ],
+        "fs": [
+          203.0,
+          150.0
+        ],
+        "spindle": 150.0
+      },
+      "gap_counts": {
+        "0.2": 23,
+        "0.3": 11
+      },
+      "mpos_first": [
+        22.501,
+        32.496,
+        0.0
+      ],
+      "mpos_last": [
+        22.501,
+        31.718,
+        0.0
+      ]
+    },
+    "status_samples_total": 114,
+    "final_status": {
+      "state": "idle",
+      "attached": true,
+      "homed": true,
+      "link": "attached",
+      "serial_lost": false,
+      "machine_status_stale": false,
+      "machine_status": {
+        "state": "Run",
+        "wpos": null,
+        "mpos": [
+          8.326,
+          12.02,
+          0.0
+        ],
+        "fs": [
+          1216.0,
+          0.0
+        ],
+        "feed": 1216.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "mpos": [
+        8.326,
+        12.02,
+        0.0
+      ],
+      "fs": [
+        1216.0,
+        0.0
+      ],
+      "job_state": "done",
+      "lines_done": 13
+    },
+    "evidence_log": "# job 20261223-184838-lbk9-square-10mm machine hanboost-t1-pro lines 13\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X32.500 Y32.500\nok\n> G1 X32.500 Y22.500\nok\n> G1 X22.500 Y22.500\nok\n> G1 X22.500 Y32.500\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n# done lines_ok=13 lines_total=13 errors=0 duration_s=10.29 end_state=Idle\n"
+  },
+  "parked_head": {
+    "job_id": "20261223-184953-lbk9-parked-head",
+    "send": {
+      "method": "send",
+      "ok": true,
+      "result": {
+        "job_id": "20261223-184953-lbk9-parked-head",
+        "started": true,
+        "lines_total": 8
+      },
+      "elapsed_s": 0.002
+    },
+    "send_wall": 0.002,
+    "verdict": "tripped",
+    "watchdog_latency_s": 4.403,
+    "job_timeline": [
+      {
+        "t": 0.004,
+        "state": "streaming",
+        "lines_done": 0,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.034,
+        "state": "streaming",
+        "lines_done": 4,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 1.562,
+        "state": "streaming",
+        "lines_done": 6,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 1.593,
+        "state": "streaming",
+        "lines_done": 7,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 4.403,
+        "state": "done",
+        "lines_done": 8,
+        "end_state": "Idle",
+        "errors": []
+      }
+    ],
+    "final_job": {
+      "method": "get_job",
+      "ok": true,
+      "result": {
+        "job_id": "20261223-184953-lbk9-parked-head",
+        "state": "done",
+        "lines_done": 8,
+        "lines_total": 8,
+        "percent": 100.0,
+        "errors": [],
+        "end_state": "Idle"
+      },
+      "elapsed_s": 0.0
+    },
+    "final_status": {
+      "state": "idle",
+      "attached": true,
+      "homed": true,
+      "link": "attached",
+      "serial_lost": false,
+      "machine_status_stale": false,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          23.505,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      },
+      "mpos": [
+        23.505,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "job_state": "done"
+    },
+    "evidence": "# job 20261223-184953-lbk9-parked-head machine hanboost-t1-pro lines 8\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X22.5 Y22.5\nok\n> M3 S150\nok\n> G1 F0.001\nok\n> G1 X23.5 Y22.5\nok\n> M5\nok\n# done lines_ok=8 lines_total=8 errors=0 duration_s=4.37 end_state=Idle\n",
+    "rehome": {
+      "method": "home",
+      "ok": true,
+      "result": {
+        "homed": true
+      },
+      "elapsed_s": 3.189
+    },
+    "status_after_rehome": {
+      "state": "idle",
+      "attached": true,
+      "homed": true,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {}
+      },
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ]
+    },
+    "frame_idle_wait_s": 3.644,
+    "spindle_on_samples": 32,
+    "beam_on_window": [
+      1.862,
+      4.367
+    ],
+    "mpos_track": [
+      [
+        22.586,
+        22.501,
+        0.0
+      ],
+      [
+        23.495,
+        22.501,
+        0.0
+      ]
+    ],
+    "fs_seen": [
+      [
+        0.0,
+        150.0
+      ],
+      [
+        1.0,
+        150.0
+      ]
+    ],
+    "creep_mm_s": 0.363,
+    "status_samples": 55
+  },
+  "dwell_probe": {
+    "job_id": "20261223-185157-lbk9-dwell-probe",
+    "tripped": true,
+    "job_end_s": 1.914,
+    "job_timeline": [
+      {
+        "t": 0.003,
+        "state": "streaming",
+        "lines_done": 0,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.024,
+        "state": "streaming",
+        "lines_done": 3,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 0.045,
+        "state": "streaming",
+        "lines_done": 4,
+        "end_state": "",
+        "errors": []
+      },
+      {
+        "t": 1.565,
+        "state": "streaming",
+        "lines_done": 5,
+        "end_state": "",
+        "errors": [
+          "guard violation: unrecognised or unsupported job line: 'G4 P1.5'"
+        ]
+      },
+      {
+        "t": 1.914,
+        "state": "error",
+        "lines_done": 5,
+        "end_state": "GuardViolation",
+        "errors": [
+          "guard violation: unrecognised or unsupported job line: 'G4 P1.5'"
+        ]
+      }
+    ],
+    "final_job": {
+      "method": "get_job",
+      "ok": true,
+      "result": {
+        "job_id": "20261223-185157-lbk9-dwell-probe",
+        "state": "error",
+        "lines_done": 5,
+        "lines_total": 7,
+        "percent": 71.4,
+        "errors": [
+          "guard violation: unrecognised or unsupported job line: 'G4 P1.5'"
+        ],
+        "end_state": "GuardViolation"
+      },
+      "elapsed_s": 0.0
+    },
+    "final_status": {
+      "state": "error",
+      "attached": true,
+      "homed": false,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          22.501,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      },
+      "job_state": "error"
+    },
+    "evidence": "# job 20261223-185157-lbk9-dwell-probe machine hanboost-t1-pro lines 7\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X22.5 Y22.5\nok\n> M3 S150\nok\n! G4 P1.5\n< guard violation: unrecognised or unsupported job line: 'G4 P1.5'\n# watchdog: guard_violation offending_line=G4 P1.5\n# watchdog: feed hold -> M5 -> soft reset\n# done lines_ok=5 lines_total=7 errors=1 duration_s=1.90 end_state=GuardViolation\n"
+  },
+  "abort": {
+    "job_id": "20261223-185241-lbk9-abort-240seg",
+    "lines_total": 249,
+    "send": {
+      "job_id": "20261223-185241-lbk9-abort-240seg",
+      "started": true,
+      "lines_total": 249
+    },
+    "abort": {
+      "method": "abort",
+      "ok": true,
+      "result": {
+        "aborted": true,
+        "was_streaming": true,
+        "delivered": true
+      },
+      "elapsed_s": 0.051,
+      "at_t": 2.498,
+      "lines_done_at_abort": 61
+    },
+    "final_job": {
+      "job_id": "20261223-185241-lbk9-abort-240seg",
+      "state": "aborted",
+      "lines_done": 61,
+      "lines_total": 249,
+      "percent": 24.5,
+      "errors": [],
+      "end_state": "Aborted"
+    },
+    "final_status": {
+      "state": "idle",
+      "attached": true,
+      "homed": false,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          23.795,
+          32.496,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "WCO": "0.000,0.000,0.000"
+        }
+      },
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "job_state": "aborted"
+    },
+    "evidence": "# job 20261223-185241-lbk9-abort-240seg machine hanboost-t1-pro lines 249\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X22.667 Y32.500\nok\n> G1 X22.833 Y32.500\nok\n> G1 X23.000 Y32.500\nok\n> G1 X23.167 Y32.500\nok\n> G1 X23.333 Y32.500\nok\n> G1 X23.500 Y32.500\nok\n> G1 X23.667 Y32.500\nok\n> G1 X23.833 Y32.500\nok\n> G1 X24.000 Y32.500\nok\n> G1 X24.167 Y32.500\nok\n> G1 X24.333 Y32.500\nok\n> G1 X24.500 Y32.500\nok\n> G1 X24.667 Y32.500\nok\n> G1 X24.833 Y32.500\nok\n> G1 X25.000 Y32.500\nok\n> G1 X25.167 Y32.500\nok\n> G1 X25.333 Y32.500\nok\n> G1 X25.500 Y32.500\nok\n> G1 X25.667 Y32.500\nok\n> G1 X25.833 Y32.500\nok\n> G1 X26.000 Y32.500\nok\n> G1 X26.167 Y32.500\nok\n> G1 X26.333 Y32.500\nok\n> G1 X26.500 Y32.500\nok\n> G1 X26.667 Y32.500\nok\n> G1 X26.833 Y32.500\nok\n> G1 X27.000 Y32.500\nok\n> G1 X27.167 Y32.500\nok\n> G1 X27.333 Y32.500\nok\n> G1 X27.500 Y32.500\nok\n> G1 X27.667 Y32.500\nok\n> G1 X27.833 Y32.500\nok\n> G1 X28.000 Y32.500\nok\n> G1 X28.167 Y32.500\nok\n> G1 X28.333 Y32.500\nok\n> G1 X28.500 Y32.500\nok\n> G1 X28.667 Y32.500\nok\n> G1 X28.833 Y32.500\nok\n> G1 X29.000 Y32.500\nok\n> G1 X29.167 Y32.500\nok\n> G1 X29.333 Y32.500\nok\n> G1 X29.500 Y32.500\nok\n> G1 X29.667 Y32.500\nok\n> G1 X29.833 Y32.500\nok\n> G1 X30.000 Y32.500\nok\n> G1 X30.167 Y32.500\nok\n> G1 X30.333 Y32.500\nok\n> G1 X30.500 Y32.500\nok\n> G1 X30.667 Y32.500\nok\n> G1 X30.833 Y32.500\nok\n> G1 X31.000 Y32.500\nok\n> G1 X31.167 Y32.500\nok\n> G1 X31.333 Y32.500\nok\n> G1 X31.500 Y32.500\nok\n> G1 X31.667 Y32.500\n< abort/reset before ok; line not counted\n# abort requested; stream stopped\n# abort: feed hold -> soft reset (0x18); beam off; homed cleared\n# done lines_ok=61 lines_total=249 errors=0 duration_s=2.50 end_state=Aborted\n",
+    "lines": [
+      "ok",
+      "> G1 X31.667 Y32.500",
+      "< abort/reset before ok; line not counted",
+      "# abort requested; stream stopped",
+      "# abort: feed hold -> soft reset (0x18); beam off; homed cleared",
+      "# done lines_ok=61 lines_total=249 errors=0 duration_s=2.50 end_state=Aborted"
+    ],
+    "result_runtime": {
+      "state": "aborted",
+      "end_state": "Aborted",
+      "lines_ok": 61,
+      "lines_total": 249,
+      "errors": [],
+      "duration_s": 2.501
+    },
+    "marker_count": 1,
+    "trail_lines": [
+      "# abort requested; stream stopped",
+      "# abort: feed hold -> soft reset (0x18); beam off; homed cleared"
+    ]
+  },
+  "shutdown": {
+    "session": {
+      "session_id": "c41958cd09cb",
+      "level": "read"
+    },
+    "read_level_shutdown": {
+      "method": "shutdown",
+      "ok": false,
+      "code": -32001,
+      "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+      "data": null,
+      "elapsed_s": 0.003
+    },
+    "machine_level_shutdown": {
+      "method": "shutdown",
+      "ok": false,
+      "code": -32001,
+      "error": "shutdown is admin-only: use the human CLI admin channel (the admin port: laserbeakd grant / mint-grant; no agent socket)",
+      "data": null,
+      "elapsed_s": 0.001
+    },
+    "admin_shutdown": {
+      "method": "shutdown",
+      "ok": true,
+      "result": {
+        "ok": true,
+        "was_streaming": false
+      },
+      "elapsed_s": 0.002
+    },
+    "json_gone_s": 0.677,
+    "pid_gone_s": 0.156,
+    "exit_total_s": 0.835,
+    "stderr_bytes": 0,
+    "daemon_json_exists": false,
+    "status_before": {
+      "state": "idle",
+      "attached": true,
+      "homed": false,
+      "link": "attached",
+      "serial_lost": false,
+      "serial_error": null,
+      "machine_status_stale": false,
+      "machine_status": {
+        "state": "Idle",
+        "wpos": null,
+        "mpos": [
+          23.795,
+          32.496,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "feed": 0.0,
+        "spindle": 0.0,
+        "fields": {
+          "Ov": "100,100,100"
+        }
+      },
+      "mpos": [
+        23.795,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "job_state": "aborted"
+    }
+  },
+  "final_serial": {
+    "open_s": 0.002,
+    "lines": [
+      "<Idle|MPos:23.795,32.496,0.000|FS:0,0>"
+    ],
+    "status_raw": "<Idle|MPos:23.795,32.496,0.000|FS:0,0>",
+    "parsed": {
+      "state": "Idle",
+      "fields": [
+        "MPos:23.795,32.496,0.000",
+        "FS:0,0"
+      ]
+    },
+    "fs": "FS:0,0",
+    "spindle_off": true,
+    "port_closed": true,
+    "reopen_s": 0.604,
+    "reopen_read": "<Idle|MPos:23.795,32.496,0.000|FS:0,0>\r\nok"
+  },
+  "audit": {
+    "verify": {
+      "ok": true,
+      "msg": "ok"
+    },
+    "total_records": 138,
+    "baseline": 94,
+    "new_records_count": 44,
+    "new_seq_range": [
+      95,
+      138
+    ],
+    "last_hash": "aa77338e472585de4b14123bb269b5bd13d86adfa127cc1cbfe712f6d5fe2065",
+    "audit_sha256": "129e5235c686da9ff813adf0958a3cb4387bd0dfb202e1f582d69fc3157dc42c",
+    "audit_bytes": 46439,
+    "action_counts_new": {
+      "probe": 7,
+      "grant_access": 9,
+      "attach": 1,
+      "home": 3,
+      "prepare_job": 3,
+      "frame": 4,
+      "arm_job": 4,
+      "mint_grant": 4,
+      "send": 4,
+      "intervene": 1,
+      "abort": 1,
+      "shutdown": 3
+    },
+    "result_counts_new": {
+      "denied:params": 2,
+      "soft_reset": 1,
+      "ok": 26,
+      "denied:attached": 4,
+      "{'job_id': '20261223-184838-lbk9-square-10mm'}": 1,
+      "{'job_id': '20261223-184859-lbk9-slow30'}": 1,
+      "{'job_id': '20261223-184859-lbk9-lowfeed'}": 1,
+      "started": 4,
+      "intervened": 1,
+      "denied:admin": 3
+    }
+  },
+  "lbk34": {
+    "qa-slow30": {
+      "prepare": {
+        "method": "prepare_job",
+        "ok": true,
+        "result": {
+          "job_id": "20261223-184859-lbk9-slow30",
+          "source": "lbk9-square-10mm.svg",
+          "mode": "vector",
+          "machine_id": "hanboost-t1-pro",
+          "material_id": "qa-slow30",
+          "chosen_preset_id": "qa-slow30",
+          "power_s": 300.0,
+          "feed_mm_per_min": 30.0,
+          "passes": 1,
+          "scale": 1.0,
+          "size_mm": [
+            10.0,
+            10.0
+          ],
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "line_count": 13,
+          "est_time_s": 159.06,
+          "preflight": {
+            "issues_found": 1,
+            "issues": [
+              {
+                "code": "feed_below_min_feed",
+                "message": "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+              }
+            ],
+            "inside_bed": true,
+            "est_time_s": 159.06,
+            "bbox": {
+              "x_min": 22.5,
+              "y_min": 22.5,
+              "x_max": 32.5,
+              "y_max": 32.5
+            },
+            "summary": "1 issues found",
+            "warnings": [
+              "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+            ]
+          },
+          "warnings": [
+            "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+          ],
+          "work_area": {
+            "x": 55,
+            "y": 55,
+            "margin_mm": 0.5,
+            "origin": "bottom-left"
+          },
+          "gcode_sha256": "e12ca37773e609b78b8820a7aa002e67c808d92092543e714c51c1471fb5d9b6",
+          "preview": {
+            "width_px": 472,
+            "height_px": 472,
+            "px_per_mm": 8.0
+          },
+          "created_at": "2026-12-23T18:48:59",
+          "paths": {
+            "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30",
+            "gcode": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30\\job.gcode",
+            "preview": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30\\preview.png",
+            "result": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30\\result.json",
+            "input": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30\\input.svg"
+          },
+          "armed": {
+            "job_id": "20261223-184859-lbk9-slow30",
+            "state": "armed",
+            "lines_done": 0,
+            "lines_total": 13,
+            "percent": 0.0,
+            "errors": [],
+            "end_state": ""
+          }
+        },
+        "elapsed_s": 0.036
+      },
+      "job_id": "20261223-184859-lbk9-slow30",
+      "power_s": 300.0,
+      "feed_mm_per_min": 30.0,
+      "passes": 1,
+      "warnings": [
+        "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+      ],
+      "preflight": {
+        "issues_found": 1,
+        "issues": [
+          {
+            "code": "feed_below_min_feed",
+            "message": "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+          }
+        ],
+        "inside_bed": true,
+        "est_time_s": 159.06,
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "summary": "1 issues found",
+        "warnings": [
+          "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+        ]
+      },
+      "gcode_sha256": "e12ca37773e609b78b8820a7aa002e67c808d92092543e714c51c1471fb5d9b6",
+      "gcode_header": [
+        "; laserbeakd from lbk9-square-10mm.svg",
+        "; machine hanboost-t1-pro | bed 55 x 55 mm | margin 0.5 mm",
+        "; artwork 10.00 x 10.00 mm | scale 1.0000 | mode vector",
+        "; preset qa-slow30 | power S300 of $1000 | feed F30 mm/min | passes 1",
+        "; WARNING: preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+      ],
+      "gcode_feed_lines": [
+        "; WARNING: preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)",
+        "; preset qa-slow30 | power S300 of $1000 | feed F30 mm/min | passes 1",
+        "G1 F30"
+      ],
+      "gcode_has_F30": true,
+      "gcode_F_values": [
+        "F30"
+      ],
+      "warning_lines_in_gcode": [
+        "; WARNING: preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+      ],
+      "est_time_s": 159.06,
+      "line_count": 13,
+      "preview": {
+        "method": "preview",
+        "ok": true,
+        "result": {
+          "job_id": "20261223-184859-lbk9-slow30",
+          "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-slow30\\preview.png",
+          "preview_exists": true,
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "size_mm": [
+            10.0,
+            10.0
+          ],
+          "est_time_s": 159.06,
+          "inside_bed": true,
+          "issues_found": 1,
+          "issues": [
+            {
+              "code": "feed_below_min_feed",
+              "message": "preset feed F30 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F30 as requested (slower burn, more energy per mm)"
+            }
+          ],
+          "summary": "1 issues found",
+          "verdict": "inside bed"
+        },
+        "elapsed_s": 0.002
+      }
+    },
+    "qa-lowfeed": {
+      "prepare": {
+        "method": "prepare_job",
+        "ok": true,
+        "result": {
+          "job_id": "20261223-184859-lbk9-lowfeed",
+          "source": "lbk9-square-10mm.svg",
+          "mode": "vector",
+          "machine_id": "hanboost-t1-pro",
+          "material_id": "qa-lowfeed",
+          "chosen_preset_id": "qa-lowfeed",
+          "power_s": 150.0,
+          "feed_mm_per_min": 1.0,
+          "passes": 1,
+          "scale": 1.0,
+          "size_mm": [
+            10.0,
+            10.0
+          ],
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "line_count": 13,
+          "est_time_s": 4771.71,
+          "preflight": {
+            "issues_found": 2,
+            "issues": [
+              {
+                "code": "long_job",
+                "message": "estimated time 4772 s exceeds 600 s"
+              },
+              {
+                "code": "feed_below_min_feed",
+                "message": "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+              }
+            ],
+            "inside_bed": true,
+            "est_time_s": 4771.71,
+            "bbox": {
+              "x_min": 22.5,
+              "y_min": 22.5,
+              "x_max": 32.5,
+              "y_max": 32.5
+            },
+            "summary": "2 issues found",
+            "warnings": [
+              "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+            ]
+          },
+          "warnings": [
+            "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+          ],
+          "work_area": {
+            "x": 55,
+            "y": 55,
+            "margin_mm": 0.5,
+            "origin": "bottom-left"
+          },
+          "gcode_sha256": "80eda960e5c4759290223a6f7d1a14640c13da47197ece271f1f6a9e9ec1e530",
+          "preview": {
+            "width_px": 472,
+            "height_px": 472,
+            "px_per_mm": 8.0
+          },
+          "created_at": "2026-12-23T18:48:59",
+          "paths": {
+            "job_dir": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed",
+            "gcode": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed\\job.gcode",
+            "preview": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed\\preview.png",
+            "result": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed\\result.json",
+            "input": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed\\input.svg"
+          },
+          "armed": {
+            "job_id": "20261223-184859-lbk9-lowfeed",
+            "state": "armed",
+            "lines_done": 0,
+            "lines_total": 13,
+            "percent": 0.0,
+            "errors": [],
+            "end_state": ""
+          }
+        },
+        "elapsed_s": 0.024
+      },
+      "job_id": "20261223-184859-lbk9-lowfeed",
+      "power_s": 150.0,
+      "feed_mm_per_min": 1.0,
+      "passes": 1,
+      "warnings": [
+        "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+      ],
+      "preflight": {
+        "issues_found": 2,
+        "issues": [
+          {
+            "code": "long_job",
+            "message": "estimated time 4772 s exceeds 600 s"
+          },
+          {
+            "code": "feed_below_min_feed",
+            "message": "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+          }
+        ],
+        "inside_bed": true,
+        "est_time_s": 4771.71,
+        "bbox": {
+          "x_min": 22.5,
+          "y_min": 22.5,
+          "x_max": 32.5,
+          "y_max": 32.5
+        },
+        "summary": "2 issues found",
+        "warnings": [
+          "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+        ]
+      },
+      "gcode_sha256": "80eda960e5c4759290223a6f7d1a14640c13da47197ece271f1f6a9e9ec1e530",
+      "gcode_header": [
+        "; laserbeakd from lbk9-square-10mm.svg",
+        "; machine hanboost-t1-pro | bed 55 x 55 mm | margin 0.5 mm",
+        "; artwork 10.00 x 10.00 mm | scale 1.0000 | mode vector",
+        "; preset qa-lowfeed | power S150 of $1000 | feed F1 mm/min | passes 1",
+        "; WARNING: preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+      ],
+      "gcode_feed_lines": [
+        "; WARNING: preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)",
+        "; preset qa-lowfeed | power S150 of $1000 | feed F1 mm/min | passes 1",
+        "G1 F1"
+      ],
+      "gcode_has_F30": false,
+      "gcode_F_values": [
+        "F1"
+      ],
+      "warning_lines_in_gcode": [
+        "; WARNING: preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+      ],
+      "est_time_s": 4771.71,
+      "line_count": 13,
+      "preview": {
+        "method": "preview",
+        "ok": true,
+        "result": {
+          "job_id": "20261223-184859-lbk9-lowfeed",
+          "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184859-lbk9-lowfeed\\preview.png",
+          "preview_exists": true,
+          "bbox": {
+            "x_min": 22.5,
+            "y_min": 22.5,
+            "x_max": 32.5,
+            "y_max": 32.5
+          },
+          "size_mm": [
+            10.0,
+            10.0
+          ],
+          "est_time_s": 4771.71,
+          "inside_bed": true,
+          "issues_found": 2,
+          "issues": [
+            {
+              "code": "long_job",
+              "message": "estimated time 4772 s exceeds 600 s"
+            },
+            {
+              "code": "feed_below_min_feed",
+              "message": "preset feed F1 mm/min is below the profile's min_feed_mm_per_min=60 mm/min; using F1 as requested (slower burn, more energy per mm)"
+            }
+          ],
+          "summary": "2 issues found",
+          "verdict": "inside bed"
+        },
+        "elapsed_s": 0.002
+      }
+    }
+  }
+}

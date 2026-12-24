@@ -1,0 +1,165 @@
+{
+  "daemon_json": {
+    "host": "127.0.0.1",
+    "port": 52604,
+    "pid": 17920,
+    "admin_port": 52603
+  },
+  "startup_line": {
+    "host": "127.0.0.1",
+    "port": 52604,
+    "pid": 17920,
+    "admin_port": 52603,
+    "http": {
+      "host": "127.0.0.1",
+      "port": 52605
+    }
+  },
+  "daemon_json_has_http": false,
+  "http_port": 52605,
+  "health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "service": "laserbeakd-http"
+    }
+  },
+  "http_ping": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "pong": true,
+        "version": "0.1.0"
+      }
+    }
+  },
+  "http_shutdown": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "error": {
+        "code": -32001,
+        "message": "shutdown is not available over the HTTP facade"
+      }
+    }
+  },
+  "http_get_status": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "state": "idle",
+        "machine_id": "hanboost-t1-pro",
+        "port": null,
+        "attached": false,
+        "homed": false,
+        "machine_status": null,
+        "wpos": null,
+        "mpos": null,
+        "fs": null,
+        "job_id": null,
+        "lines_done": 0,
+        "lines_total": 0,
+        "percent": 0.0,
+        "job_state": null,
+        "current_job": null,
+        "last_job": null,
+        "session_id": "3894a14a613e",
+        "session_level": "read"
+      }
+    }
+  },
+  "http_grant_access": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "error": {
+        "code": -32001,
+        "message": "grant_access is not available over the HTTP facade"
+      }
+    }
+  },
+  "http_mint_grant": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "error": {
+        "code": -32001,
+        "message": "mint_grant is not available over the HTTP facade"
+      }
+    }
+  },
+  "http_arm_job": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "error": {
+        "code": -32001,
+        "message": "arm_job is not available over the HTTP facade"
+      }
+    }
+  },
+  "http_home_at_read": {
+    "status": 200,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "error": {
+        "code": -32001,
+        "message": "home requires access level 'machine', session has 'read'"
+      }
+    }
+  },
+  "http_batch": {
+    "status": 200,
+    "body": [
+      {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "result": {
+          "pong": true,
+          "version": "0.1.0"
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "id": 9,
+        "error": {
+          "code": -32001,
+          "message": "shutdown is not available over the HTTP facade"
+        }
+      }
+    ]
+  },
+  "after_http_refusals": {
+    "method": "get_status",
+    "ok": true,
+    "result": {
+      "state": "idle",
+      "session_level": "read"
+    },
+    "elapsed_s": 0.0
+  },
+  "admin_shutdown": {
+    "method": "shutdown",
+    "ok": true,
+    "result": {
+      "ok": true,
+      "was_streaming": false
+    },
+    "elapsed_s": 0.001
+  },
+  "json_gone_s": 1.005,
+  "pid_gone_s": 0.143,
+  "exit_total_s": 1.15,
+  "stderr_bytes": 0,
+  "stderr_text": "",
+  "daemon_json_exists": false
+}

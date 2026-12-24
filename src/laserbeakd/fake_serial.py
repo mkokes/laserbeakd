@@ -55,6 +55,7 @@ class FakeGrblSerial:
         reset_on_open: bool = True,
         banner_on_nudge: bool = True,
         reset_ok: bool = False,
+        planner_time_scale: float = 1.0,
     ):
         self.banner = banner
         self.producer = producer
@@ -90,6 +91,8 @@ class FakeGrblSerial:
         self._banner_on_nudge = banner_on_nudge
         # a real GRBL soft reset flushes the sender with a bare `ok` after the banner
         self.reset_ok = reset_ok
+        # test-only: compress/slow the planner drain time without changing the gcode
+        self.planner_time_scale = float(planner_time_scale)
         # planner / modal model (only meaningful when laser_sync models firmware sync)
         self._planner_s = 0.0
         self._planner_at = time.monotonic()
@@ -119,10 +122,11 @@ class FakeGrblSerial:
 
     def readline(self) -> bytes:
         with self._lock:
-            if self._pending_ok_at is not None:
-                if time.monotonic() < self._pending_ok_at:
-                    return b""  # ok is withheld until the planner drains (laser-mode sync)
+            if self._pending_ok_at is not None and time.monotonic() >= self._pending_ok_at:
+                # the planner drained: the withheld `ok` is released now (status lines
+                # queued in the meantime are answered immediately, like real GRBL)
                 self._pending_ok_at = None
+                self._out.append("ok")
             pending = bool(self._out)
         if pending and self.reply_delay:
             time.sleep(self.reply_delay)
@@ -243,8 +247,9 @@ class FakeGrblSerial:
         if sync and self.laser_sync:
             self._drain_planner()
             if self._planner_s > 0:
-                self._pending_ok_at = time.monotonic() + self._planner_s
-                self._out.append("ok")
+                # ok is withheld until the planner drains; realtime `?` status reports are
+                # still answered immediately (a parked head with the beam on can be seen)
+                self._pending_ok_at = time.monotonic() + self._planner_s * self.planner_time_scale
                 return
         self._emit("ok")
 

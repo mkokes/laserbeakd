@@ -1,0 +1,42 @@
+{
+  "summary": "USB serial device USB\\VID_1A86&PID_7523 (CH340, COM8) was removed from the host USB bus at 2026-12-23 17:57:26 local, 4 s after the LBK-27 parked-head job was sent (job 20261223-175718-lbk9-parked-head, folder created 17:57:18, send at 17:57:22 audit seq 74). The daemon's in-wait ok-wait got GetOverlappedResult PermissionError(13) at t=3.925 s and the stream worker ended the job via its OSError path (end_state Error). The device did not re-enumerate (phantom, CM_PROB_PHANTOM) and could not be re-opened (FileNotFoundError) for the rest of the run.",
+  "device": {
+    "instance_id": "USB\\VID_1A86&PID_7523\\6&2E2C9D12&0&2",
+    "friendly_name": "USB-SERIAL CH340 (COM8)",
+    "last_arrival": "2026-12-23 16:19:49",
+    "last_removal": "2026-12-23 17:57:26",
+    "status_after": "Unknown / Present=False / CM_PROB_PHANTOM"
+  },
+  "same_hub_after": {
+    "hub": "USB\\VID_05E3&PID_0610\\6&2E2C9D12&0&4 (Generic USB Hub) still present OK",
+    "mouse": "USB\\VID_046D&PID_C539\\6&2E2C9D12&0&1 (G703) still present OK",
+    "whole_host_controller_reset": false
+  },
+  "system_event_log_1750_1810": [
+    "17:57:27 Service Control Manager 7045 (Information): A service was installed in the system. Service Name: CTIIO Service File Name: C:\\WINDOWS\\system32\\drivers\\ctiio64.sys Service Type: kernel mode driver",
+    "17:57:27 Service Control Manager 7000 (Error): The CTIIO service failed to start due to the following error: The system cannot find the file specified."
+  ],
+  "daemon_view": {
+    "worker_error": "serial error: GetOverlappedResult failed (PermissionError(13, 'Access is denied.', None, 5))",
+    "job_end_state": "Error",
+    "job_lines_ok": 7,
+    "job_lines_total": 8,
+    "daemon_state_after": "error",
+    "attached_after": true,
+    "homed_after": true,
+    "last_cached_machine_status": {"state": "Run", "mpos": [23.326, 22.501, 0.0], "fs": [0.0, 150.0], "spindle": 150.0},
+    "note": "After the port vanished, get_status kept serving the last cached status (Run, FS 0,150) because the serial poll failed and the previous _last_machine_status is kept; attached stayed true and homed stayed true until a manual abort set homed false."
+  },
+  "qa_emergency_handling": [
+    "17:57:26 (t=3.925 s after send) worker settled the job Error; daemon state error.",
+    "abort RPC -> {aborted: true, was_streaming: false}: rpc_abort issued streamer.abort() but the write/read failed (port gone, exception swallowed) and homed was set false; no reset could be delivered.",
+    "admin shutdown -> daemon exited cleanly (stderr 0 bytes), daemon.json removed, COM8 handle released.",
+    "Direct pyserial open of COM8 -> FileNotFoundError(2) 'The system cannot find the file specified' (device absent from the OS), so a raw '?' / Ctrl-X could not be sent.",
+    "Machine state could not be read back after the disconnect: the beam was left to the board/firmware: either the USB power was lost (beam off by hardware) or the 1 mm G1 finished and the already-buffered planner-synced M5 turned the beam off when the planner drained."
+  ],
+  "attempts_to_recover": [
+    "laserbeakd devices polled every 8 s for ~60 s after the drop: CH340/COM8 absent every time.",
+    "pnputil /scan-devices: Access is denied (not elevated).",
+    "Re-checked at 18:03: still absent (devices_after_disconnect.json)."
+  ]
+}

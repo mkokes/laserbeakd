@@ -1,0 +1,16 @@
+# job 20261223-185157-lbk9-dwell-probe machine hanboost-t1-pro lines 7
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X22.5 Y22.5
+ok
+> M3 S150
+ok
+! G4 P1.5
+< guard violation: unrecognised or unsupported job line: 'G4 P1.5'
+# watchdog: guard_violation offending_line=G4 P1.5
+# watchdog: feed hold -> M5 -> soft reset
+# done lines_ok=5 lines_total=7 errors=1 duration_s=1.90 end_state=GuardViolation

@@ -1,0 +1,19 @@
+{
+  "open_s": 0.002,
+  "lines": [
+    "<Idle|MPos:23.795,32.496,0.000|FS:0,0>"
+  ],
+  "status_raw": "<Idle|MPos:23.795,32.496,0.000|FS:0,0>",
+  "parsed": {
+    "state": "Idle",
+    "fields": [
+      "MPos:23.795,32.496,0.000",
+      "FS:0,0"
+    ]
+  },
+  "fs": "FS:0,0",
+  "spindle_off": true,
+  "port_closed": true,
+  "reopen_s": 0.604,
+  "reopen_read": "<Idle|MPos:23.795,32.496,0.000|FS:0,0>\r\nok"
+}

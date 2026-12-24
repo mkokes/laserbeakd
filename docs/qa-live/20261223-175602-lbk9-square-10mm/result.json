@@ -1,0 +1,56 @@
+{
+  "job_id": "20261223-175602-lbk9-square-10mm",
+  "source": "lbk9-square-10mm.svg",
+  "mode": "vector",
+  "machine_id": "hanboost-t1-pro",
+  "material_id": "qa-lowpower",
+  "chosen_preset_id": "qa-lowpower",
+  "power_s": 150.0,
+  "feed_mm_per_min": 300.0,
+  "passes": 1,
+  "scale": 1.0,
+  "size_mm": [
+    10.0,
+    10.0
+  ],
+  "bbox": {
+    "x_min": 22.5,
+    "y_min": 22.5,
+    "x_max": 32.5,
+    "y_max": 32.5
+  },
+  "line_count": 13,
+  "est_time_s": 15.91,
+  "preflight": {
+    "issues_found": 0,
+    "issues": [],
+    "inside_bed": true,
+    "est_time_s": 15.91,
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "summary": "0 issues found"
+  },
+  "work_area": {
+    "x": 55,
+    "y": 55,
+    "margin_mm": 0.5,
+    "origin": "bottom-left"
+  },
+  "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298",
+  "preview": {
+    "width_px": 472,
+    "height_px": 472,
+    "px_per_mm": 8.0
+  },
+  "created_at": "2026-12-23T17:56:02",
+  "lines_total": 13,
+  "lines_ok": 13,
+  "errors": [],
+  "duration_s": 10.293,
+  "end_state": "Idle",
+  "state": "done"
+}

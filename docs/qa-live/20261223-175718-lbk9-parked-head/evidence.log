@@ -1,0 +1,18 @@
+# job 20261223-175718-lbk9-parked-head machine hanboost-t1-pro lines 8
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X22.5 Y22.5
+ok
+> M3 S150
+ok
+> G1 F0.001
+ok
+> G1 X23.5 Y22.5
+ok
+> M5
+< serial error: GetOverlappedResult failed (PermissionError(13, 'Access is denied.', None, 5))
+# done lines_ok=7 lines_total=8 errors=1 duration_s=3.90 end_state=Error

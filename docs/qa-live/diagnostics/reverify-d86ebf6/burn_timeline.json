@@ -1,0 +1,1627 @@
+{
+  "job_id": "20261223-184838-lbk9-square-10mm",
+  "prepare": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "mode": "vector",
+    "power_s": 150.0,
+    "feed_mm_per_min": 300.0,
+    "passes": 1,
+    "size_mm": [
+      10.0,
+      10.0
+    ],
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "line_count": 13,
+    "est_time_s": 15.91,
+    "preflight": {
+      "issues_found": 0,
+      "issues": [],
+      "inside_bed": true,
+      "est_time_s": 15.91,
+      "bbox": {
+        "x_min": 22.5,
+        "y_min": 22.5,
+        "x_max": 32.5,
+        "y_max": 32.5
+      },
+      "summary": "0 issues found"
+    },
+    "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298",
+    "preview": {
+      "width_px": 472,
+      "height_px": 472,
+      "px_per_mm": 8.0
+    },
+    "armed": {
+      "job_id": "20261223-184838-lbk9-square-10mm",
+      "state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "errors": [],
+      "end_state": ""
+    }
+  },
+  "prepare_warnings": [],
+  "preview": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "preview_path": "C:\\Users\\Marty\\AppData\\Local\\laserbeakd\\jobs\\20261223-184838-lbk9-square-10mm\\preview.png",
+    "preview_exists": true,
+    "bbox": {
+      "x_min": 22.5,
+      "y_min": 22.5,
+      "x_max": 32.5,
+      "y_max": 32.5
+    },
+    "size_mm": [
+      10.0,
+      10.0
+    ],
+    "est_time_s": 15.91,
+    "inside_bed": true,
+    "issues_found": 0,
+    "issues": [],
+    "summary": "0 issues found",
+    "verdict": "inside bed"
+  },
+  "frame": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "lines": [
+      "G21",
+      "G90",
+      "M5",
+      "G0 X22.500 Y22.500",
+      "G0 X32.500 Y22.500",
+      "G0 X32.500 Y32.500",
+      "G0 X22.500 Y32.500",
+      "G0 X22.500 Y22.500",
+      "G0 X0.000 Y0.000"
+    ],
+    "laser_on": false
+  },
+  "frame_idle_wait_s": 5.884,
+  "frame_idle_samples_tail": [
+    {
+      "t": 5.768,
+      "state": "Run",
+      "mpos": [
+        0.413,
+        0.413,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "daemon_state": "armed",
+      "homed": true
+    },
+    {
+      "t": 5.827,
+      "state": "Run",
+      "mpos": [
+        0.047,
+        0.047,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "daemon_state": "armed",
+      "homed": true
+    },
+    {
+      "t": 5.884,
+      "state": "Idle",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "daemon_state": "armed",
+      "homed": true
+    }
+  ],
+  "send": {
+    "method": "send",
+    "ok": true,
+    "result": {
+      "job_id": "20261223-184838-lbk9-square-10mm",
+      "started": true,
+      "lines_total": 13
+    },
+    "elapsed_s": 0.004
+  },
+  "job_timeline": [
+    {
+      "t": 0.005,
+      "state": "streaming",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.022,
+      "state": "streaming",
+      "lines_done": 2,
+      "lines_total": 13,
+      "percent": 15.4,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.031,
+      "state": "streaming",
+      "lines_done": 4,
+      "lines_total": 13,
+      "percent": 30.8,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 0.04,
+      "state": "streaming",
+      "lines_done": 6,
+      "lines_total": 13,
+      "percent": 46.2,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.167,
+      "state": "streaming",
+      "lines_done": 7,
+      "lines_total": 13,
+      "percent": 53.8,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.175,
+      "state": "streaming",
+      "lines_done": 8,
+      "lines_total": 13,
+      "percent": 61.5,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.184,
+      "state": "streaming",
+      "lines_done": 9,
+      "lines_total": 13,
+      "percent": 69.2,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 2.192,
+      "state": "streaming",
+      "lines_done": 11,
+      "lines_total": 13,
+      "percent": 84.6,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 10.282,
+      "state": "streaming",
+      "lines_done": 12,
+      "lines_total": 13,
+      "percent": 92.3,
+      "end_state": "",
+      "errors": []
+    },
+    {
+      "t": 10.299,
+      "state": "done",
+      "lines_done": 13,
+      "lines_total": 13,
+      "percent": 100.0,
+      "end_state": "Idle",
+      "errors": []
+    }
+  ],
+  "in_wait_analysis": {
+    "window": [
+      2.227,
+      10.198
+    ],
+    "samples": 80,
+    "distinct_cache_updates": 35,
+    "first": {
+      "t": 2.227,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    "last": {
+      "t": 10.198,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        31.718,
+        0.0
+      ],
+      "fs": [
+        203.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    "gap_counts": {
+      "0.2": 23,
+      "0.3": 11
+    },
+    "mpos_first": [
+      22.501,
+      32.496,
+      0.0
+    ],
+    "mpos_last": [
+      22.501,
+      31.718,
+      0.0
+    ]
+  },
+  "in_wait_status_samples": [
+    {
+      "t": 2.227,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.328,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Idle",
+      "mpos": [
+        22.501,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.429,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        23.58,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.53,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        23.58,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.63,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        23.58,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.731,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        24.752,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.832,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        24.752,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 2.933,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        25.914,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.034,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        25.914,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.135,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        27.086,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.236,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        27.086,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.337,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        27.086,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.438,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        28.249,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.539,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        28.249,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.64,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        29.411,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.741,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        29.411,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.842,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        30.583,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 3.943,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        30.583,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.044,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        30.583,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.145,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        31.736,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        194.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.246,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        31.736,
+        32.496,
+        0.0
+      ],
+      "fs": [
+        194.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.347,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        32.177,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.448,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        32.177,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.548,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        31.024,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.649,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        31.024,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.75,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        31.024,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.851,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        29.852,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 4.952,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        29.852,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.053,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        28.68,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.154,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        28.68,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.255,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        27.517,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.356,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        27.517,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.457,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        26.355,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.558,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        26.355,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.658,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        26.355,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.759,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        25.192,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.86,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        25.192,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 5.961,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        24.039,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.062,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        24.039,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.163,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        22.876,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.264,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        22.876,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.365,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        32.496,
+        22.876,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.465,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        31.802,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.566,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        31.802,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.667,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        30.649,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.768,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        30.649,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.869,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        29.486,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 6.97,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        29.486,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.071,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        29.486,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.172,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        28.314,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.273,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        28.314,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.374,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        27.152,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.475,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        27.152,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.576,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        25.97,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.677,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        25.97,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.778,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        25.97,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.878,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        24.808,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 7.979,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        24.808,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.08,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        23.645,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.181,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        23.645,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.281,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.52,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.382,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.52,
+        22.501,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.483,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        23.57,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.584,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        23.57,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.685,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        23.57,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.786,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        24.742,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.887,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        24.742,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 8.987,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        25.895,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.088,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        25.895,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.189,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        27.067,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.29,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        27.067,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.391,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        27.067,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.492,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        28.23,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.593,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        28.23,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.694,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        29.383,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.795,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        29.383,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.895,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        30.546,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 9.996,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        30.546,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 10.097,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        30.546,
+        0.0
+      ],
+      "fs": [
+        300.0,
+        150.0
+      ],
+      "spindle": 150.0
+    },
+    {
+      "t": 10.198,
+      "lines_done": 11,
+      "job_state": "streaming",
+      "ms": "Run",
+      "mpos": [
+        22.501,
+        31.718,
+        0.0
+      ],
+      "fs": [
+        203.0,
+        150.0
+      ],
+      "spindle": 150.0
+    }
+  ],
+  "final_job": {
+    "job_id": "20261223-184838-lbk9-square-10mm",
+    "state": "done",
+    "lines_done": 13,
+    "lines_total": 13,
+    "percent": 100.0,
+    "errors": [],
+    "end_state": "Idle"
+  },
+  "final_status": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "link": "attached",
+    "serial_lost": false,
+    "machine_status_stale": false,
+    "machine_status": {
+      "state": "Run",
+      "wpos": null,
+      "mpos": [
+        8.326,
+        12.02,
+        0.0
+      ],
+      "fs": [
+        1216.0,
+        0.0
+      ],
+      "feed": 1216.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "mpos": [
+      8.326,
+      12.02,
+      0.0
+    ],
+    "fs": [
+      1216.0,
+      0.0
+    ],
+    "job_state": "done",
+    "lines_done": 13
+  },
+  "result_json": {
+    "state": "done",
+    "end_state": "Idle",
+    "lines_ok": 13,
+    "lines_total": 13,
+    "errors": [],
+    "duration_s": 10.294,
+    "gcode_sha256": "0426ac3915653ba199974d882c08ad6bc3f94ed2f1d1e06af86286e57b8f2298"
+  },
+  "evidence_log": "# job 20261223-184838-lbk9-square-10mm machine hanboost-t1-pro lines 13\n> G21\nok\n> G90\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n> M3 S150\nok\n> G0 X22.500 Y32.500\nok\n> G1 F300\nok\n> G1 X32.500 Y32.500\nok\n> G1 X32.500 Y22.500\nok\n> G1 X22.500 Y22.500\nok\n> G1 X22.500 Y32.500\nok\n> M5\nok\n> G0 X0.000 Y0.000\nok\n# done lines_ok=13 lines_total=13 errors=0 duration_s=10.29 end_state=Idle\n"
+}

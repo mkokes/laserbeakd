@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import re
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,10 +28,22 @@ from laserbeakd.paths import Roots
 from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import ProfileStore
 from laserbeakd.transport import (
+    MAX_QUEUED_MOTION_S,
+    MAX_SYNC_EXTENSION_S,
+    MIN_PROGRESS_FEED_MM_PER_MIN,
+    MIN_PROGRESS_RATE_MM_S,
+    PROGRESS_RATE_TOLERANCE,
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
+    GrblWaitAbort,
+    HeadProgress,
+    MotionModel,
     probe,
+    required_rate_mm_s,
+    status_feed_mm_per_min,
+    status_position,
+    status_shows_motion,
 )
 
 LEVELS = {"read": 0, "design": 1, "machine": 2}
@@ -46,9 +60,9 @@ TOOL_LEVELS: dict[str, str] = {
     "detect_device": "read",
     "probe": "read",
     "preview": "read",
-    "grant_access": "read",
+    "grant_access": "read",  # admin-only inside the handler (_require_admin)
     "abort": "read",
-    "shutdown": "read",
+    "shutdown": "read",  # LBK-30: admin-only inside the handler (_require_admin)
     "mint_grant": "design",
     "prepare_job": "design",
     "arm_job": "design",
@@ -232,6 +246,49 @@ _FEED_RE = re.compile(r"F(-?\d+(?:\.\d+)?)")
 _SPEED_RE = re.compile(r"S(-?\d+(?:\.\d+)?)")
 _PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
 
+# LBK-29: bounds for the caller-supplied probe timing knobs. `probe` can send a Ctrl-X
+# soft reset, so an unbounded timeout/settle from an agent would hold the serial lock and
+# the controller's reset line for an arbitrary time.
+PROBE_TIMEOUT_RANGE_S = (0.1, 5.0)
+PROBE_SETTLE_RANGE_S = (0.0, 3.0)
+# LBK-38(c): numeric baud bounds for rpc_probe. 0 is NOT "use the default" and absurd
+# values must not reach the serial factory.
+PROBE_BAUD_RANGE = (1, 4_000_000)
+
+# LBK-36: floor (seconds) for the IN-WAIT beam-on/no-motion rule. The only live ok-latency
+# measurement on the reference board with the beam on is 2.115 s on a force-synced
+# `G1 F300` (only ~0.25 s of which can be motion), so a 2.0 s in-wait threshold left
+# ~0.1-0.3 s of headroom on a healthy burn. The between-line rule stays at 2.0 s; the
+# in-wait rule is at least this floor and at least `stream_timeout`.
+IN_WAIT_NO_MOTION_FLOOR_S = 5.0
+
+
+def _normalize_port(port: str) -> str:
+    """Normalise a serial port name for the ownership compare (LBK-38a).
+
+    Strips the Windows device-namespace prefix (`\\\\.\\FAKE0` / `//./FAKE0` → `FAKE0`) and
+    dereferences POSIX aliases (`/dev/serial/by-id/...` → the real tty) with `realpath`.
+    """
+    s = str(port).strip()
+    if s.lower().startswith(("\\\\.\\", "//./")):
+        s = s[4:]
+    if s.startswith("/"):
+        try:
+            s = os.path.realpath(s)
+        except OSError:
+            pass
+        return s.rstrip("/").lower()
+    return s.lower()
+
+
+def _same_port(a: str, b: str) -> bool:
+    """Case/whitespace-insensitive port compare that resolves aliases (LBK-38a).
+
+    `com8` == `COM8` == `\\\\.\\COM8`; `/dev/serial/by-id/usb-X` == its real tty when the
+    symlink resolves to it.
+    """
+    return _normalize_port(a) == _normalize_port(b)
+
 
 _MOVE_RE = re.compile(r"^(G0|G1)(?=\s|$|[XYZFS])")
 _LASER_ON_RE = re.compile(r"^M[34](?=\s|$|S)")
@@ -254,8 +311,13 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
         if profile.laser_mode != 1:
             return "laser-on line in a profile with $32 != 1"
         m = _SPEED_RE.search(s)
-        if m and float(m.group(1)) > profile.s_scale.max:
-            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if m:
+            speed = float(m.group(1))
+            if speed <= 0:
+                # LBK-38(f): symmetric with F — S <= 0 is never a valid laser-on speed
+                return f"S{m.group(1)} must be > 0 on a laser-on line"
+            if speed > profile.s_scale.max:
+                return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         if not homed and profile.homing.require_homed:
             return "motion/laser line while not homed"
         return None
@@ -273,11 +335,21 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
             if v < lo - 1e-6 or v > hi + 1e-6:
                 return f"{axis}{val} outside envelope [{lo:g}, {hi:g}]"
         m = _SPEED_RE.search(s)
-        if m and float(m.group(1)) > profile.s_scale.max:
-            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if m:
+            speed = float(m.group(1))
+            if speed <= 0:
+                # LBK-38(f): symmetric with F — S <= 0 is never a valid laser-on speed
+                return f"S{m.group(1)} must be > 0 on a motion line"
+            if speed > profile.s_scale.max:
+                return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         m = _FEED_RE.search(s)
-        if m and float(m.group(1)) > profile.feed_max_mm_per_min:
-            return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
+        if m:
+            feed = float(m.group(1))
+            if feed <= 0:
+                # LBK-31(d): GRBL rejects F0/negative F on a motion with error:N -> watchdog
+                return f"F{m.group(1)} must be > 0 on a motion line"
+            if feed > profile.feed_max_mm_per_min:
+                return f"F{m.group(1)} exceeds feed_max={profile.feed_max_mm_per_min:g}"
         if re.search(r"[IJKR]", s):
             return f"unsupported motion parameter in {s!r}"
         return None
@@ -317,6 +389,74 @@ def _default_factory(**kwargs) -> Any:
     return serial.Serial(**kwargs)
 
 
+def job_queued_motion_s(lines: Iterable[str], profile: MachineProfile) -> float:
+    """Estimated execution time (s) of the job's motion at the job's own feeds.
+
+    Runs a throw-away `MotionModel` over the job lines with no wall-clock drain, so the
+    result is the queued-motion estimate the streamer would accumulate if every motion
+    line stayed queued until the trailing planner-synced line. Capped by the model's own
+    absolute ceiling.
+    """
+    return _job_motion_model(lines, profile).backlog_s
+
+
+def job_motion_time_s(lines: Iterable[str], profile: MachineProfile) -> float:
+    """Uncapped estimate (s) of the job's total commanded motion at its own feeds (LBK-40).
+
+    Same accounting as `job_queued_motion_s` but without the 30 s model ceiling: a
+    property of the G-code alone. Used to size the sync-wait extension cap so a long slow
+    line (e.g. 54 mm at F30 = 108 s) is not truncated while its head is really advancing.
+    A stopped or creeping head still trips the no-motion rule within the in-wait
+    threshold (5 s), long before this matters.
+    """
+    return _job_motion_model(lines, profile).total_motion_s
+
+
+def sync_extension_cap_s(job_motion_s: float, current_s: float = MAX_SYNC_EXTENSION_S) -> float:
+    """Total sync-wait extension cap (s) for a job (LBK-40 / D4-2).
+
+    `max(current_s, 2 x the job's own commanded motion time)` — the default `current_s` is
+    `MAX_SYNC_EXTENSION_S` (60 s). The old flat 60 s truncated a genuinely progressing slow
+    line (54 mm at F30 = 108 s against a 36 s base + 60 s cap); a job whose own motion
+    needs longer raises the cap, a shorter one keeps whatever the caller configured (a
+    tighter test/operator cap is never widened past 2x the job's motion). The cap scales
+    with the G-code, never with the controller's behaviour, so the worst-case wait for a
+    synced line stays bounded (stream_timeout + budget + margin + cap) while a head that
+    really reports progress gets the time its own motion needs.
+    """
+    return max(float(current_s), 2.0 * max(0.0, float(job_motion_s)))
+
+
+def _job_motion_model(lines: Iterable[str], profile: MachineProfile) -> MotionModel:
+    """Throw-away `MotionModel` run over the job lines with no wall-clock drain."""
+    model = MotionModel(
+        rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+        max_queued_s=MAX_QUEUED_MOTION_S,
+    )
+    now = time.monotonic()
+    for line in lines:
+        model.note(line, now)
+    return model
+
+
+def queued_motion_budget_s(profile: MachineProfile, lines: Iterable[str] | None = None) -> float:
+    """Cap (seconds) for the motion-aware ok-wait: a full bed traversal at the profile's
+    floor feed, raised to the job's own queued-motion time at its actual feeds, and
+    clamped to the absolute ceiling `MAX_QUEUED_MOTION_S` (LBK-26 / LBK-28).
+
+    The profile floor keeps the previous bound for jobs at/above `min_feed_mm_per_min`;
+    the job's own estimate (LBK-28) means a job slower than the profile floor is waited
+    for instead of being timed out by a profile-only budget, while the ceiling keeps
+    dead-board detection bounded. A wait longer than the ceiling still needs positive
+    motion evidence from the in-wait `?` poll (LBK-27).
+    """
+    bed = profile.work_area.x + profile.work_area.y
+    budget = min(MAX_QUEUED_MOTION_S, bed * 60.0 / profile.min_feed_mm_per_min)
+    if lines is not None:
+        budget = max(budget, job_queued_motion_s(lines, profile))
+    return min(MAX_QUEUED_MOTION_S, budget)
+
+
 class Daemon:
     def __init__(
         self,
@@ -331,6 +471,8 @@ class Daemon:
         token_ttl: float = 300.0,
         watchdog_interval: float = 0.2,
         watchdog_no_motion_s: float = 2.0,
+        min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
+        in_wait_no_motion_s: float | None = None,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
@@ -342,6 +484,21 @@ class Daemon:
         self.token_ttl = token_ttl
         self.watchdog_interval = watchdog_interval
         self.watchdog_no_motion_s = watchdog_no_motion_s
+        # LBK-36: the in-wait (beam-on, planner-synced ok pending) no-motion threshold is
+        # deliberately well above the live ok latency: max(5 s, stream_timeout) unless a
+        # caller overrides it explicitly (tests).
+        self.in_wait_no_motion_s = (
+            max(float(watchdog_no_motion_s), IN_WAIT_NO_MOTION_FLOOR_S, float(stream_timeout))
+            if in_wait_no_motion_s is None
+            else float(in_wait_no_motion_s)
+        )
+        # LBK-32: minimum head speed that counts as real progress (mm/s); a creep below
+        # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
+        # relative to the awaited motion's commanded feed when that is known.
+        self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
+        # LBK-40: last status sample's motion evidence (rate / required rate), attached to
+        # the intervention audit record when the beam-on/no-motion rule trips.
+        self._last_motion_sample: dict[str, Any] | None = None
         self._state = "idle"
         self._state_lock = threading.RLock()
         self._job: JobProgress | None = None
@@ -353,6 +510,10 @@ class Daemon:
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
         self._last_machine_status: dict | None = None
+        # LBK-37: the serial link died underneath us (USB unplug, handle closed). The dead
+        # streamer is kept for diagnostics but no longer counts as attached.
+        self._serial_lost = False
+        self._serial_lost_error: str | None = None
         self._slots: dict[str, threading.Lock] = {}
         self._slots_lock = threading.Lock()
         self.tokens = TokenStore(clock=self._clock)
@@ -435,42 +596,81 @@ class Daemon:
         profile = self._active_profile()
         baud = baud or profile.transport.baud
         settle = self.settle if self.settle is not None else profile.transport.settle_s
-        self.detach()
-        conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
-        # drain whatever the board emits on open (only boards that reset on open emit
-        # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
-        deadline = time.monotonic() + settle
-        while time.monotonic() < deadline:
-            raw = conn.readline()
-            if not raw:
-                time.sleep(0.01)
-        self._streamer = GrblStreamer(
-            conn,
-            timeout=self.stream_timeout,
-            planner_sync=profile.laser_mode == 1,
-            rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
-            # cap the queued-motion estimate at a full bed traversal at the profile's
-            # minimum feed: that is the worst legitimate trailing M5 wait, and the ceiling
-            # for dead-board detection
-            max_queued_motion_s=(
-                (profile.work_area.x + profile.work_area.y) * 60.0 / profile.min_feed_mm_per_min
-            ),
-        )
-        self._port = port
-        self._homed = False
-        self._last_machine_status = None
+        # LBK-38(b): attach/detach are serialised with probe and the stream (the serial lock)
+        # so a probe in flight cannot race an attach on the same port
+        with self._serial_lock:
+            self.detach()
+            conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
+            # drain whatever the board emits on open (only boards that reset on open emit
+            # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
+            deadline = time.monotonic() + settle
+            while time.monotonic() < deadline:
+                raw = conn.readline()
+                if not raw:
+                    time.sleep(0.01)
+            self._streamer = GrblStreamer(
+                conn,
+                timeout=self.stream_timeout,
+                planner_sync=profile.laser_mode == 1,
+                rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+                # cap the queued-motion estimate at a full bed traversal at the profile's
+                # minimum feed (absolute ceiling applied inside: LBK-26)
+                max_queued_motion_s=queued_motion_budget_s(profile),
+                # in-wait `?` cadence for the beam-on/no-motion rule (LBK-27); kept well
+                # inside the extension window (stream_timeout + sync_margin_s)
+                sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
+            )
+            self._port = port
+            self._homed = False
+            self._last_machine_status = None
+            self._serial_lost = False
+            self._serial_lost_error = None
         return {"port": port, "baud": baud, "attached": True}
 
     def detach(self) -> None:
-        if self._streamer is not None:
-            try:
-                self._streamer.close()
-            except Exception:
-                pass
-        self._streamer = None
-        self._port = None
+        # LBK-38(b): serialised with probe/attach/stream
+        with self._serial_lock:
+            if self._streamer is not None:
+                try:
+                    self._streamer.close()
+                except Exception:
+                    pass
+            self._streamer = None
+            self._port = None
+            self._homed = False
+            self._last_machine_status = None
+            self._serial_lost = False
+            self._serial_lost_error = None
+
+    def _mark_serial_lost(self, error: str, line: str | None = None) -> None:
+        """LBK-37: the serial link is gone — drop every piece of state that assumed it.
+
+        The dead handle stays for diagnostics but no longer counts as attached: `homed` is
+        cleared (the position reference went with the link), the cached controller status
+        is dropped so `get_status` can never serve a stale `Run / FS 0,150`, a `serial_lost`
+        audit record is written once per loss, and a best-effort fail-closed intervention
+        (feed hold → M5 → soft reset) is attempted and recorded.
+        """
+        first = not self._serial_lost
+        self._serial_lost = True
+        self._serial_lost_error = str(error)
         self._homed = False
         self._last_machine_status = None
+        if first:
+            self.audit(
+                "daemon",
+                "serial_lost",
+                {
+                    "port": self._port,
+                    "error": self._serial_lost_error,
+                    "line": line if line is not None else self._current_line,
+                    "fail_closed_attempted": self._streamer is not None,
+                },
+                "port_lost",
+            )
+        if self._streamer is not None:
+            # best-effort on a dead handle: each step is attempted and its failure ignored
+            self._trigger_watchdog("serial_lost")
 
     def _require_attachable(self) -> None:
         if self.is_job_running():
@@ -479,6 +679,11 @@ class Daemon:
     def _require_streamer(self) -> GrblStreamer:
         if self._streamer is None:
             raise RpcError(ERR_STATE, "no serial port attached")
+        if self._serial_lost:
+            raise RpcError(
+                ERR_STATE,
+                f"serial link lost ({self._serial_lost_error}); re-attach the port",
+            )
         return self._streamer
 
     def _active_profile(self) -> MachineProfile:
@@ -524,13 +729,15 @@ class Daemon:
         params = params or {}
         if not isinstance(params, dict):
             raise RpcError(ERR_PARAMS, "params must be an object")
-        if method == "ping":
-            return {"pong": True, "version": __version__}
         if self._closed and method not in ("abort", "shutdown"):
             # shutdown really closed the daemon: refuse everything except the always-live
-            # abort and an idempotent shutdown (the serve loop is exiting anyway)
+            # abort and an idempotent (admin-only) shutdown (the serve loop is exiting)
             self.audit(session.actor, method, {"level": session.level}, "denied:closed")
             raise RpcError(ERR_STATE, f"daemon has shut down; {method} refused")
+        if method == "ping":
+            # LBK-31(c): liveness ping is gated on the closed check like every other method;
+            # it is deliberately not audited (no state, answered on every connection).
+            return {"pong": True, "version": __version__}
         handler = getattr(self, f"rpc_{method}", None)
         if handler is None:
             raise RpcError(-32601, f"method not found: {method}")
@@ -547,16 +754,22 @@ class Daemon:
     def rpc_get_status(self, session: Session, params: dict) -> dict:
         active = self.store.get_active_machine_id()
         job = self._job
+        attached = self._streamer is not None and not self._serial_lost
         out = {
             "state": self._state,
             "machine_id": active,
             "port": self._port,
-            "attached": self._streamer is not None,
+            "attached": attached,
+            # LBK-37: a dead link is reported as such — never as `attached` with a stale
+            # cached `Run / FS 0,150` sample
+            "link": "lost" if self._serial_lost else ("attached" if attached else "detached"),
+            "serial_lost": self._serial_lost,
+            "serial_error": self._serial_lost_error,
             "homed": self._homed,
-            "machine_status": self._last_machine_status,
-            "wpos": (self._last_machine_status or {}).get("wpos"),
-            "mpos": (self._last_machine_status or {}).get("mpos"),
-            "fs": (self._last_machine_status or {}).get("fs"),
+            "machine_status": self._last_machine_status if not self._serial_lost else None,
+            "wpos": (self._last_machine_status or {}).get("wpos") if not self._serial_lost else None,
+            "mpos": (self._last_machine_status or {}).get("mpos") if not self._serial_lost else None,
+            "fs": (self._last_machine_status or {}).get("fs") if not self._serial_lost else None,
             "job_id": job.job_id if job else None,
             "lines_done": job.lines_done if job else 0,
             "lines_total": job.lines_total if job else 0,
@@ -564,21 +777,52 @@ class Daemon:
             "job_state": job.state if job else None,
             "current_job": job.to_dict() if job else None,
             "last_job": self._last_job,
+            # LBK-40 / D4-6: always present — True until a fresh poll is made in this call
+            # (detached, streaming, or a poll skipped behind a busy serial lock)
+            "machine_status_stale": True,
             "session_id": session.id,
             "session_level": session.level,
         }
-        if self._streamer is not None and not self.is_job_running():
+        if attached and not self.is_job_running():
             # Never poll the serial port while a job is streaming: the stream owns the
             # reader and a concurrent `?` would swallow `ok` lines (return the cache instead).
-            try:
-                with self._serial_lock:
+            # LBK-38(b): never block on the serial lock either — a probe in flight can hold
+            # it for seconds, so take it only when it is free and otherwise serve the cache.
+            poll_error: str | None = None
+            polled = False
+            if self._serial_lock.acquire(blocking=False):
+                try:
                     self._last_machine_status = self._streamer.request_status()
+                    polled = True
+                except OSError as e:
+                    poll_error = str(e)
+                except (GrblTimeout, GrblDeviceError):
+                    pass
+                finally:
+                    self._serial_lock.release()
+            if poll_error is not None:
+                # LBK-37: the link is gone — mark it lost instead of keeping the cache
+                self._mark_serial_lost(poll_error)
+                out.update(
+                    {
+                        "attached": False,
+                        "link": "lost",
+                        "serial_lost": True,
+                        "serial_error": self._serial_lost_error,
+                        "homed": self._homed,
+                        "machine_status": None,
+                        "wpos": None,
+                        "mpos": None,
+                        "fs": None,
+                        "machine_status_stale": False,
+                    }
+                )
+            else:
                 out["machine_status"] = self._last_machine_status
-                out["wpos"] = self._last_machine_status.get("wpos")
-                out["mpos"] = self._last_machine_status.get("mpos")
-                out["fs"] = self._last_machine_status.get("fs")
-            except (GrblTimeout, GrblDeviceError, OSError):
-                pass
+                out["wpos"] = (self._last_machine_status or {}).get("wpos")
+                out["mpos"] = (self._last_machine_status or {}).get("mpos")
+                out["fs"] = (self._last_machine_status or {}).get("fs")
+                out["machine_status_stale"] = not polled
         return out
 
     def rpc_get_job(self, session: Session, params: dict) -> dict:
@@ -620,7 +864,7 @@ class Daemon:
                 )
         out = []
         for p in profiles:
-            connected = p.id == active and self._streamer is not None
+            connected = p.id == active and self._streamer is not None and not self._serial_lost
             hits = matched.get(p.id, [])
             out.append(
                 {
@@ -666,12 +910,78 @@ class Daemon:
             "materials": [m.to_dict() for m in self.store.list_materials()],
         }
 
+    @staticmethod
+    def _int_param(params: dict, key: str, default: int | None) -> int:
+        """Read an integer RPC param or raise ValueError naming it (LBK-39)."""
+        raw = params.get(key, default)
+        if raw is None:
+            if default is None:
+                raise ValueError(f"{key} is required")
+            return default
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ValueError(f"{key} must be an integer, got {type(raw).__name__}")
+        return raw
+
+    @staticmethod
+    def _float_param(
+        params: dict,
+        key: str,
+        default: float | None,
+        *,
+        positive: bool = False,
+        non_negative: bool = False,
+    ) -> float | None:
+        """Read a numeric RPC param or raise ValueError naming it (LBK-39)."""
+        raw = params.get(key, default)
+        if raw is None:
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError(f"{key} must be a number, got {type(raw).__name__}")
+        val = float(raw)
+        if not math.isfinite(val):
+            raise ValueError(f"{key} must be a finite number, got {raw!r}")
+        if positive and val <= 0:
+            raise ValueError(f"{key} must be > 0, got {raw!r}")
+        if non_negative and val < 0:
+            raise ValueError(f"{key} must be >= 0, got {raw!r}")
+        return val
+
     def rpc_prepare_job(self, session: Session, params: dict) -> dict:
         from laserbeakd import artwork
 
         source = params.get("source")
         if not source:
             raise RpcError(ERR_PARAMS, "source path is required")
+        if not isinstance(source, (str, Path)):
+            raise RpcError(
+                ERR_PARAMS, f"source must be a path string, got {type(source).__name__}"
+            )
+        # LBK-39: validate the request up front so a caller mistake is -32602 with a clear
+        # message (it used to be a -32603 TypeError) and never creates an orphan job folder
+        try:
+            threshold = self._int_param(params, "threshold", artwork.DEFAULT_DARK_THRESHOLD)
+            min_dot_mm = self._float_param(
+                params, "min_dot_mm", artwork.DEFAULT_MIN_DOT_MM, positive=True
+            )
+            size_mm = self._float_param(params, "size_mm", None, positive=True)
+            thickness_mm = self._float_param(params, "thickness_mm", None, non_negative=True)
+        except ValueError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
+        try:
+            checked = artwork.validate_prepare_args(
+                source=source,
+                machine_id=params.get("machine_id"),
+                material=params.get("material") or "wood",
+                material_id=params.get("material_id"),
+                thickness_mm=thickness_mm,
+                size_mm=size_mm,
+                mode=params.get("mode"),
+                threshold=threshold,
+                min_dot_mm=min_dot_mm,
+                slug=params.get("slug"),
+            )
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
         try:
             result = artwork.prepare_job(
                 self.roots,
@@ -680,15 +990,17 @@ class Daemon:
                 machine_id=params.get("machine_id"),
                 material=params.get("material") or "wood",
                 material_id=params.get("material_id"),
-                thickness_mm=params.get("thickness_mm"),
-                size_mm=params.get("size_mm"),
+                thickness_mm=checked["thickness_mm"],
+                size_mm=checked["size_mm"],
                 mode=params.get("mode"),
-                threshold=int(params.get("threshold", 128)),
-                min_dot_mm=float(params.get("min_dot_mm", artwork.DEFAULT_MIN_DOT_MM)),
+                threshold=threshold,
+                min_dot_mm=checked["min_dot_mm"],
                 slug=params.get("slug"),
             )
         except artwork.ArtworkError as e:
             raise RpcError(ERR_PARAMS, str(e)) from e
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
         job_id = result["job_id"]
         try:
             prog = self.arm_job(job_id)
@@ -726,19 +1038,111 @@ class Daemon:
         cands = match_ports(self.store.list_machines(), ports)
         return {"ports": [c.to_dict() for c in cands]}
 
+    def _audit_probe(self, session: Session, port: str, result: str, **args: Any) -> None:
+        """Write a probe audit record tied to the requesting session (LBK-38d)."""
+        self.audit(
+            session.actor,
+            "probe",
+            {"port": port, "session_id": session.id, **args},
+            result,
+        )
+
+    @staticmethod
+    def _probe_baud(raw: Any) -> int:
+        """Validate rpc_probe's `baud` numerically (LBK-38c).
+
+        0 is NOT "use the default" (an explicit 0 is rejected), non-numeric values are a
+        params error instead of an uncaught ValueError, and out-of-range values are
+        refused instead of being handed to the serial factory.
+        """
+        lo, hi = PROBE_BAUD_RANGE
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}")
+        try:
+            val = float(raw)
+        except (TypeError, ValueError) as e:
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}") from e
+        if not math.isfinite(val) or val != int(val):
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}")
+        baud = int(val)
+        if not (lo <= baud <= hi):
+            raise RpcError(ERR_PARAMS, f"baud must be between {lo} and {hi}, got {baud}")
+        return baud
+
     def rpc_probe(self, session: Session, params: dict) -> dict:
+        """Probe a serial port. NOT read-only: it may send one Ctrl-X soft reset (LBK-29).
+
+        Gated like the state-mutating operation it is:
+        - refused while a job is preparing/streaming (a reset would abort the burn),
+        - refused against the port the daemon already owns (attach must have released it;
+          aliases like `\\\\.\\FAKE0` and `/dev/serial/by-id/...` are resolved — LBK-38a),
+        - serialised with `_serial_lock` against attach/detach/stream (attach and detach
+          take the lock too, LBK-38b; `get_status` never blocks on it),
+        - `baud` validated numerically against PROBE_BAUD_RANGE, `timeout`/`settle` clamped
+          to PROBE_*_RANGE_S,
+        - audited with the requesting `session_id` (result `soft_reset` when 0x18 was
+          actually sent), and `_homed` is cleared whenever a reset was sent because the
+          position reference is gone.
+        """
         port = params.get("port")
         if not port:
             raise RpcError(ERR_PARAMS, "port is required")
-        baud = int(params.get("baud") or 115200)
-        r = probe(
+        port = str(port)
+        raw_baud = params.get("baud", 115200)
+        if raw_baud is None:
+            raw_baud = 115200
+        try:
+            baud = self._probe_baud(raw_baud)
+        except RpcError:
+            self._audit_probe(session, port, "denied:params", baud=raw_baud)
+            raise
+        try:
+            timeout = float(params.get("timeout", 2.0))
+            settle = float(params.get("settle", 1.5))
+        except (TypeError, ValueError) as e:
+            raise RpcError(ERR_PARAMS, f"timeout/settle must be numbers: {e}") from e
+        if timeout != timeout or settle != settle:  # NaN
+            raise RpcError(ERR_PARAMS, "timeout/settle must be finite numbers")
+        timeout = min(max(timeout, PROBE_TIMEOUT_RANGE_S[0]), PROBE_TIMEOUT_RANGE_S[1])
+        settle = min(max(settle, PROBE_SETTLE_RANGE_S[0]), PROBE_SETTLE_RANGE_S[1])
+        if self.is_job_running():
+            self._audit_probe(session, port, "denied:busy")
+            raise RpcError(
+                ERR_BUSY,
+                "probe refused while a job is running: it can issue a Ctrl-X soft reset",
+            )
+        if self._port is not None and _same_port(port, self._port):
+            self._audit_probe(session, port, "denied:attached")
+            raise RpcError(
+                ERR_BUSY,
+                f"probe refused on {port!r}: the daemon owns that port; detach first",
+            )
+        with self._serial_lock:
+            r = probe(
+                port,
+                baud=baud,
+                timeout=timeout,
+                settle=settle,
+                serial_factory=self.serial_factory,
+            )
+            if r.reset_used:
+                # a soft reset wiped the controller's position reference; never leave a
+                # stale homed flag behind (conservative even when the port name differs)
+                self._homed = False
+        self._audit_probe(
+            session,
             port,
+            "soft_reset" if r.reset_used else ("ok" if r.ok else "error"),
             baud=baud,
-            timeout=float(params.get("timeout", 2.0)),
-            settle=float(params.get("settle", 1.5)),
-            serial_factory=self.serial_factory,
+            timeout_s=timeout,
+            settle_s=settle,
+            reset_used=r.reset_used,
+            banner_source=r.banner_source,
         )
-        return r.to_dict()
+        out = r.to_dict()
+        out["timeout_s"] = timeout
+        out["settle_s"] = settle
+        return out
 
     # ------------------------------------------------------------------ #
     # access / grants
@@ -749,7 +1153,7 @@ class Daemon:
             raise RpcError(
                 ERR_PERMISSION,
                 f"{action} is admin-only: use the human CLI admin channel "
-                f"(laserbeakd grant / laserbeakd mint-grant)",
+                f"(the admin port: laserbeakd grant / mint-grant; no agent socket)",
             )
 
     def rpc_grant_access(self, session: Session, params: dict) -> dict:
@@ -875,6 +1279,9 @@ class Daemon:
         streamer = self._require_streamer()
         try:
             streamer.send_line("$H")
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             raise RpcError(ERR_DEVICE, str(e)) from e
         self._homed = True
@@ -917,6 +1324,9 @@ class Daemon:
         try:
             for line in lines:
                 streamer.send_line(line)
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             raise RpcError(ERR_DEVICE, str(e)) from e
         self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
@@ -933,6 +1343,10 @@ class Daemon:
             raise RpcError(ERR_STATE, f"cannot send while state is '{self._state}'")
         if self._streamer is None:
             raise RpcError(ERR_STATE, "no serial port attached")
+        if self._serial_lost:
+            raise RpcError(
+                ERR_STATE, f"serial link lost ({self._serial_lost_error}); re-attach the port"
+            )
         profile = self._active_profile()
         if profile.homing.require_homed and not self._homed:
             raise RpcError(ERR_STATE, "machine is not homed; run home first")
@@ -956,6 +1370,18 @@ class Daemon:
         try:
             folder = self._job_folder or open_job(self.roots, job_id)
             lines = self._read_gcode(folder.gcode_path)
+            # LBK-28: derive the queued-motion budget from the job's own motion at its
+            # actual feeds (floored by the profile bed traversal, ceilinged absolutely),
+            # so a legitimate job slower than min_feed_mm_per_min is not timed out.
+            if self._streamer is not None and self._streamer.motion is not None:
+                self._streamer.motion.max_queued_s = queued_motion_budget_s(profile, lines)
+                # LBK-40 / D4-2: the sync-wait extension cap scales with the job's own
+                # commanded motion so a long slow line is not truncated while the head is
+                # really advancing (never lowers a tighter cap a caller set explicitly)
+                self._streamer.max_sync_extension_s = sync_extension_cap_s(
+                    job_motion_time_s(lines, profile),
+                    self._streamer.max_sync_extension_s,
+                )
             self._aborted = False
             self._watchdog_reason = None
             self._job_controller = session.id
@@ -1014,13 +1440,24 @@ class Daemon:
             self._trigger_watchdog("client_disconnected")
 
     def _trigger_watchdog(self, reason: str) -> None:
-        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line."""
+        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line.
+
+        LBK-33: every step is best-effort on its own — an unexpected error (a garbled
+        report inside the safety M5, a dead handle) must never skip the remaining steps
+        or leave the intervention half-done.
+
+        LBK-40 / D4-5: the stop bytes go out FIRST. The audit record — the only step that
+        can raise something other than OSError (a broken audit sink) — is written after
+        the intervention and guarded on its own, so it can never leave the beam on.
+        `_watchdog_reason` stays the first, infallible latch because the stream worker
+        also reads it to stop sending further lines; nothing between the latch and the
+        stop bytes can raise.
+        """
         if self._watchdog_reason is not None:
             return
         self._watchdog_reason = reason
         offending = self._current_line or self._last_sent_line
         self._watchdog_offending = offending
-        self.audit("watchdog", "intervene", {"reason": reason, "line": offending}, "intervened")
         streamer = self._streamer
         if streamer is not None:
             # soft reset wipes GRBL's position reference; require homing again
@@ -1028,29 +1465,113 @@ class Daemon:
             try:
                 # realtime feed hold is a single byte and always immediate
                 streamer.feed_hold()
-                time.sleep(0.02)
-                acquired = self._serial_lock.acquire(timeout=1.0)
-                try:
-                    if acquired:
-                        prev_timeout = streamer.timeout
-                        streamer.timeout = min(prev_timeout, 0.3)
-                        try:
-                            # safety M5: never wait for queued motion — the feed hold is
-                            # already active and the soft reset follows immediately
-                            streamer.send_line("M5", allow_sync_wait=False)
-                        except (GrblDeviceError, GrblTimeout, OSError):
-                            pass
-                        finally:
-                            streamer.timeout = prev_timeout
-                    try:
-                        streamer.soft_reset()
-                    except OSError:
-                        pass
-                finally:
-                    if acquired:
-                        self._serial_lock.release()
             except Exception:
                 pass
+            time.sleep(0.02)
+            acquired = self._serial_lock.acquire(timeout=1.0)
+            try:
+                if acquired:
+                    prev_timeout = streamer.timeout
+                    streamer.timeout = min(prev_timeout, 0.3)
+                    try:
+                        # safety M5: never wait for queued motion — the feed hold is
+                        # already active and the soft reset follows immediately
+                        streamer.send_line("M5", allow_sync_wait=False)
+                    except Exception:
+                        pass
+                    finally:
+                        streamer.timeout = prev_timeout
+                try:
+                    streamer.soft_reset(signal=True)
+                except Exception:
+                    pass
+            finally:
+                if acquired:
+                    self._serial_lock.release()
+        try:
+            args: dict[str, Any] = {"reason": reason, "line": offending}
+            if reason == "laser_on_no_motion" and self._last_motion_sample is not None:
+                # LBK-40: what the last status sample showed (observed vs required head
+                # rate) so a stall and an under-speed creep are diagnosable from the audit
+                args["motion"] = dict(self._last_motion_sample)
+            self.audit("watchdog", "intervene", args, "intervened")
+        except Exception:
+            pass
+
+    def _note_watchdog_status(
+        self,
+        st: dict,
+        state: dict,
+        now: float | None = None,
+        *,
+        no_motion_s: float | None = None,
+        expected_rate_mm_s: float | None = None,
+    ) -> tuple[str | None, bool]:
+        """Apply the beam-on / no-motion rule to one controller status sample.
+
+        Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
+        means the same thing whether the daemon is between lines or waiting for a
+        planner-synced `ok`. Returns (reason, moved).
+
+        LBK-32: `moved` is positive evidence of *meaningful* progress — the head advanced
+        by at least `MIN_PROGRESS_DISPLACEMENT_MM` and at a sufficient rate since the last
+        progress anchor — not any position delta. A head that ticks, oscillates or creeps
+        slower than that is treated as no-motion (the timer keeps running) and the rule
+        intervenes.
+
+        LBK-40: `expected_rate_mm_s` is the speed of the motion being waited on (the job's
+        own commanded feed / 60, from the streamer's MotionModel). The required rate is
+        `max(0.05, min(0.5, expected_rate_mm_s * 0.5))` (x 0.9 jitter tolerance): a
+        legitimate slow preset (F10..F27) is progress, a head far slower than commanded
+        (creep against F300) is not, and an absurdly slow command (F0.001) floors at
+        0.05 mm/s so any genuine movement counts. With no expected rate (no MotionModel /
+        no feed yet) the absolute fallback applies. The same rule is used by the
+        between-line poll and the in-wait observer.
+
+        LBK-35: a report with no position field is UNKNOWN (not "not moving"): the
+        reported feed is used as the available evidence instead.
+
+        `no_motion_s` selects the threshold: the between-line rule keeps
+        `watchdog_no_motion_s` (2 s); the in-wait observer passes `in_wait_no_motion_s`
+        (LBK-36: >= max(5 s, stream_timeout)).
+        """
+        now = time.monotonic() if now is None else now
+        threshold = self.watchdog_no_motion_s if no_motion_s is None else float(no_motion_s)
+        tracker = state.get("progress")
+        if tracker is None:
+            tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
+            state["progress"] = tracker
+        moved = status_shows_motion(st, tracker, now, expected_rate_mm_s=expected_rate_mm_s)
+        # diagnostics for the intervention audit: why was this sample progress or not?
+        if status_position(st) is None:
+            # LBK-35 feed-only evidence: the reported feed was compared, not a rate
+            required = required_rate_mm_s(
+                expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
+            )
+            feed = status_feed_mm_per_min(st)
+            observed = None if feed is None else feed / 60.0
+            basis = "feed"
+        else:
+            required = tracker.required_rate_mm_s(expected_rate_mm_s) * PROGRESS_RATE_TOLERANCE
+            observed = tracker.last_rate_mm_s
+            basis = "position"
+        self._last_motion_sample = {
+            "basis": basis,
+            "observed_rate_mm_s": None if observed is None else round(observed, 4),
+            "required_rate_mm_s": round(required, 4),
+            "expected_rate_mm_s": (
+                None if expected_rate_mm_s is None else round(float(expected_rate_mm_s), 4)
+            ),
+            "moved": bool(moved),
+        }
+        if state.get("last_motion_at") is None:
+            state["last_motion_at"] = now
+        if moved:
+            state["last_motion_at"] = now
+        laser_on = bool(st.get("spindle"))
+        if laser_on and (now - state["last_motion_at"]) >= threshold:
+            return "laser_on_no_motion", moved
+        return None, moved
 
     def _watchdog_poll(
         self,
@@ -1062,20 +1583,44 @@ class Daemon:
         try:
             with self._serial_lock:
                 st = streamer.request_status()
-        except (GrblTimeout, GrblDeviceError, OSError):
+        except OSError as e:
+            # LBK-37: an OSError here is a dead link, not a timeout
+            self._mark_serial_lost(str(e))
+            return None
+        except (GrblTimeout, GrblDeviceError):
             return None
         if not st:
             return None
         self._last_machine_status = st
-        pos = tuple(st.get("wpos") or st.get("mpos") or [])
-        if pos != state.get("last_pos"):
-            state["last_pos"] = pos
-            state["last_motion_at"] = now
-            return None
-        laser_on = bool(st.get("spindle"))
-        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
-            return "laser_on_no_motion"
-        return None
+        reason, _moved = self._note_watchdog_status(
+            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s()
+        )
+        return reason
+
+    def _make_wait_observer(
+        self, wd_state: dict, streamer: GrblStreamer
+    ) -> Callable[[dict[str, Any]], str | None]:
+        """Status observer handed to send_line's extended ok-wait (LBK-27).
+
+        Runs on the stream worker thread inside send_line's read loop — the worker owns
+        the serial reader for the whole call, so the in-wait `?` poll cannot race the
+        `ok` reader (no other thread ever polls while a job is running).
+
+        LBK-40: the awaited motion's commanded feed (the streamer's MotionModel) is the
+        yardstick for "is the head really moving" — a slow preset tracks its own feed.
+        """
+
+        def observe(st: dict[str, Any]) -> str | None:
+            self._last_machine_status = st
+            reason, _moved = self._note_watchdog_status(
+                st,
+                wd_state,
+                no_motion_s=self.in_wait_no_motion_s,
+                expected_rate_mm_s=streamer.expected_rate_mm_s(),
+            )
+            return reason
+
+        return observe
 
     def _stream_worker(
         self,
@@ -1093,7 +1638,18 @@ class Daemon:
         errors: list[str] = []
         end_state = "Idle"
         aborted = False
-        wd_state: dict = {"last_pos": None, "last_motion_at": time.monotonic(), "last_poll": 0.0}
+        wd_state: dict = {
+            "last_motion_at": time.monotonic(),
+            "last_poll": 0.0,
+            # LBK-32/40: the absolute rate is only the FALLBACK for when the awaited
+            # motion's commanded feed is unknown (no MotionModel / no F yet). Progress is
+            # judged relative to the job's own commanded feed, taken from the streamer's
+            # MotionModel on every sample (`expected_rate_mm_s`).
+            "min_progress_mm_s": min(
+                self.min_progress_rate_mm_s, profile.min_feed_mm_per_min / 60.0
+            ),
+        }
+        wait_observer = self._make_wait_observer(wd_state, streamer)
         try:
             with folder.evidence_path.open("w", encoding="utf-8") as ev:
                 ev.write(f"# job {job.job_id} machine {machine_id} lines {len(lines)}\n")
@@ -1130,7 +1686,14 @@ class Daemon:
                     self._current_line = line
                     try:
                         with self._serial_lock:
-                            streamer.send_line(line)
+                            streamer.send_line(line, status_observer=wait_observer)
+                    except GrblWaitAbort as e:
+                        # LBK-27: the beam-on/no-motion rule tripped inside the extended
+                        # ok-wait — same intervention as the between-line watchdog
+                        self._trigger_watchdog(e.reason)
+                        end_state = "Watchdog"
+                        self._current_line = None
+                        break
                     except GrblDeviceError as e:
                         msg = str(e)
                         errors.append(msg)
@@ -1150,12 +1713,46 @@ class Daemon:
                             end_state = "Aborted"
                             self._current_line = None
                             break
+                        if self._watchdog_reason:
+                            # LBK-31(a): the watchdog intervened from another thread and
+                            # soft-reset the board; the reset generation ended this wait
+                            # early. That is the intervention, not a second timeout.
+                            ev.write("< reset by watchdog: no ok for in-flight line after soft reset\n")
+                            end_state = "Watchdog"
+                            self._current_line = None
+                            break
                         msg = f"timeout: {e}"
                         errors.append(msg)
                         job.errors = errors
                         ev.write(f"< {msg}\n")
                         self._trigger_watchdog("ok_timeout")
                         end_state = "Watchdog"
+                        self._current_line = None
+                        break
+                    except OSError as e:
+                        # LBK-31(b) / LBK-37: the port was closed or unplugged underneath
+                        # the worker — settle the job, mark the link lost (homed cleared,
+                        # cached status dropped, audited) and attempt a best-effort
+                        # fail-closed (feed hold -> M5 -> soft reset) on the dead handle
+                        msg = f"serial error: {e}"
+                        errors.append(msg)
+                        job.errors = errors
+                        ev.write(f"< {msg}\n")
+                        end_state = "Error"
+                        self._mark_serial_lost(str(e), line)
+                        self._current_line = None
+                        break
+                    except Exception as e:  # noqa: BLE001 - LBK-33: fail closed on anything
+                        # an unexpected error inside the stream (transport, parse, device):
+                        # never die silently and never publish the job as done — stop the
+                        # beam through the watchdog and settle as an error
+                        msg = f"worker error: {type(e).__name__}: {e}"
+                        errors.append(msg)
+                        job.errors = errors
+                        offending = self._current_line
+                        ev.write(f"! {offending if offending is not None else '<none>'}\n< {msg}\n")
+                        self._trigger_watchdog("worker_error")
+                        end_state = "Error"
                         self._current_line = None
                         break
                     if self._aborted or self._watchdog_reason:
@@ -1201,52 +1798,80 @@ class Daemon:
                     f"# done lines_ok={lines_ok} lines_total={len(lines)} errors={len(errors)} "
                     f"duration_s={duration:.2f} end_state={end_state}\n"
                 )
-        finally:
-            duration = time.monotonic() - start
-            self._watchdog_stop.set()
-            wt = self._watchdog_thread
-            if wt is not None and wt is not threading.current_thread():
-                wt.join(timeout=1.0)
-            if self._aborted:
-                end_state = "Aborted"
-                job.state = "aborted"
-                self._set_state("idle")
-            elif self._watchdog_reason or errors:
-                job.state = "error"
-                self._set_state("error")
-            else:
-                job.state = "done"
-                self._set_state("idle")
-            self._current_line = None
-            result = folder.read_result() or {}
-            result.update(
-                {
-                    "job_id": job.job_id,
-                    "machine_id": machine_id,
-                    "lines_total": len(lines),
-                    "lines_ok": lines_ok,
-                    "errors": errors,
-                    "duration_s": round(duration, 3),
-                    "end_state": end_state,
-                    "state": job.state,
-                }
-            )
-            folder.write_result(result)
-            self._last_job = {
-                "job_id": job.job_id,
-                "state": job.state,
-                "end_state": end_state,
-                "lines_ok": lines_ok,
-                "lines_total": len(lines),
-                "errors": errors,
-                "duration_s": round(duration, 3),
-            }
+        except Exception as e:  # noqa: BLE001 - LBK-33: outer fail-closed boundary
+            # an error outside the read loop (evidence file, between-line poll, per-line
+            # validation) must still stop the beam and settle the job as an error
+            msg = f"worker error: {type(e).__name__}: {e}"
+            errors.append(msg)
+            job.errors = errors
             try:
-                clear_tmp(self.roots)
+                folder.append_evidence(f"< {msg}\n")
             except OSError:
                 pass
-            lock.release()
-            self._aborted = False
+            self._trigger_watchdog("worker_error")
+            if end_state == "Idle":
+                end_state = "Error"
+        finally:
+            # LBK-40 / D4-4: settlement can fail (corrupt result.json, a disk error that
+            # is not an OSError) — it must never escape this thread or leak the job-slot
+            # lock, so the body is guarded and the lock is released in an inner finally.
+            duration = time.monotonic() - start
+            try:
+                self._watchdog_stop.set()
+                wt = self._watchdog_thread
+                if wt is not None and wt is not threading.current_thread():
+                    wt.join(timeout=1.0)
+                if self._aborted:
+                    end_state = "Aborted"
+                    job.state = "aborted"
+                    self._set_state("idle")
+                elif (
+                    self._watchdog_reason or errors or end_state != "Idle"
+                    or lines_ok < len(lines)
+                ):
+                    # LBK-33: fail closed — only a clean, complete stream settles done/Idle;
+                    # everything else is an error (never `done` with lines missing)
+                    if end_state == "Idle":
+                        end_state = "Error"
+                    job.state = "error"
+                    self._set_state("error")
+                else:
+                    job.state = "done"
+                    self._set_state("idle")
+                self._current_line = None
+                self._last_job = {
+                    "job_id": job.job_id,
+                    "state": job.state,
+                    "end_state": end_state,
+                    "lines_ok": lines_ok,
+                    "lines_total": len(lines),
+                    "errors": errors,
+                    "duration_s": round(duration, 3),
+                }
+                try:
+                    result = folder.read_result() or {}
+                    result.update(
+                        {
+                            "job_id": job.job_id,
+                            "machine_id": machine_id,
+                            "lines_total": len(lines),
+                            "lines_ok": lines_ok,
+                            "errors": errors,
+                            "duration_s": round(duration, 3),
+                            "end_state": end_state,
+                            "state": job.state,
+                        }
+                    )
+                    folder.write_result(result)
+                except Exception:
+                    pass
+                try:
+                    clear_tmp(self.roots)
+                except Exception:
+                    pass
+            finally:
+                lock.release()
+                self._aborted = False
 
     # ------------------------------------------------------------------ #
     # settings write (token bound to exact delta + read-back diff)
@@ -1273,6 +1898,10 @@ class Daemon:
                 v = int(value) if float(value).is_integer() else value
                 streamer.send_line(f"${key}={v}")
             res = streamer.send_line("$$")
+        except OSError as e:
+            self._mark_serial_lost(str(e))
+            self.audit(session.actor, "set_profile", scope, f"error:serial:{e}", token)
+            raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
         except (GrblDeviceError, GrblTimeout) as e:
             self.audit(session.actor, "set_profile", scope, f"error:{e}", token)
             raise RpcError(ERR_DEVICE, str(e)) from e
@@ -1309,22 +1938,42 @@ class Daemon:
     def rpc_abort(self, session: Session, params: dict) -> dict:
         was_streaming = self._state == "streaming"
         self._aborted = True
+        out: dict[str, Any] = {"aborted": True, "was_streaming": was_streaming, "delivered": None}
         if self._streamer is not None:
             try:
                 self._streamer.abort()
-            except Exception:
-                pass
+            except Exception as e:
+                # LBK-37: an abort that could not be delivered to a dead port says so
+                # instead of reporting a silent success; mark the link lost and record
+                # the best-effort fail-closed attempt
+                out["delivered"] = False
+                out["error"] = f"serial abort failed: {e}"
+                self._mark_serial_lost(str(e))
+            else:
+                out["delivered"] = True
             # abort ends in a soft reset → position reference lost, must re-home
             self._homed = False
-        self.audit(session.actor, "abort", {}, "ok")
-        return {"aborted": True, "was_streaming": was_streaming}
+        self.audit(
+            session.actor,
+            "abort",
+            {
+                "was_streaming": was_streaming,
+                "delivered": out["delivered"],
+                "error": out.get("error"),
+            },
+            "serial_error" if out["delivered"] is False else "ok",
+        )
+        return out
 
-    def wait_for_job(self, timeout: float = 5.0) -> None:
+    def wait_for_job(self, timeout: float = 5.0) -> bool:
+        """Join the stream worker; return True when it is no longer running."""
         t = self._stream_thread
-        if t is not None:
-            t.join(timeout=timeout)
+        if t is None:
+            return True
+        t.join(timeout=timeout)
+        return not t.is_alive()
 
-    def shutdown(self) -> dict:
+    def shutdown(self, actor: str = "daemon", session_id: str | None = None) -> dict:
         if self._closed:
             return {"ok": True, "was_streaming": False}
         was_streaming = self._state == "streaming"
@@ -1333,7 +1982,18 @@ class Daemon:
                 self.rpc_abort(Session(actor="daemon"), {})
             except Exception:
                 pass
-        self.wait_for_job(timeout=5.0)
+        worker_done = self.wait_for_job(timeout=5.0)
+        if not worker_done:
+            # LBK-31(b): a stuck worker (e.g. mid-wait on a dead board) must not take the
+            # daemon down or raise out of its thread when detach() closes the port under
+            # it. The abort already stopped the beam; record the stuck join and close the
+            # port anyway — the worker's OSError path settles the job.
+            self.audit(
+                "daemon",
+                "shutdown_worker_stuck",
+                {"was_streaming": was_streaming, "thread": getattr(self._stream_thread, "name", None)},
+                "closed_port_anyway",
+            )
         self.detach()
         try:
             rotate_logs(self.roots)
@@ -1342,8 +2002,21 @@ class Daemon:
         self._set_state("idle")
         self._closed = True
         self._shutdown_event.set()
-        self.audit("daemon", "shutdown", {"was_streaming": was_streaming}, "ok")
-        return {"ok": True, "was_streaming": was_streaming}
+        args: dict[str, Any] = {"was_streaming": was_streaming}
+        if session_id is not None:
+            # attribute the lifecycle action to the requesting session (LBK-30)
+            args["session_id"] = session_id
+        if not worker_done:
+            args["worker_stuck"] = True
+        self.audit(actor, "shutdown", args, "ok")
+        out: dict[str, Any] = {"ok": True, "was_streaming": was_streaming}
+        if not worker_done:
+            out["worker_stuck"] = True
+        return out
 
     def rpc_shutdown(self, session: Session, params: dict) -> dict:
-        return self.shutdown()
+        """Admin-only (LBK-30): shutdown is a lifecycle action, not an always-live safety
+        action (abort is). Like grant_access/mint_grant it requires the human admin
+        channel, so a read/design/machine agent session can never kill the daemon."""
+        self._require_admin(session, "shutdown")
+        return self.shutdown(actor=session.actor, session_id=session.id)
