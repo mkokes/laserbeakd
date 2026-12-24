@@ -43,6 +43,9 @@ MAX_QUEUED_MOTION_S = 30.0
 # test — while a head that is far SLOWER than commanded (commanded F300 = 5 mm/s,
 # observed 0.3 mm/s) still fails the rate test and the no-motion timer runs.
 PROGRESS_FEED_FRACTION = 0.5
+# LBK-47: upper plausibility bound for feed-only evidence (no-position boards). A parked
+# board reporting e.g. FS:300 on an F1 job is > 2x the commanded feed and is rejected.
+FEED_PLAUSIBILITY_MAX_RATIO = 2.0
 # Lowest required rate (mm/s): 0.05 mm/s = 3 mm/min. Below this a head is effectively
 # stationary (a 1 mm move would take > 20 s), so it counts as no-motion even when the
 # command was F0.001 — while the fork's clamped 0.363 mm/s move is far above it.
@@ -325,12 +328,23 @@ def status_shows_motion(
         feed = status_feed_mm_per_min(st)
         if feed is None:
             return False
+        rate = feed / 60.0
         # feed-only evidence: a ratio heuristic (no position to measure a rate from), so
-        # no floor — any reported feed at least half the commanded one counts
+        # no floor — any reported feed at least half the commanded one counts, provided
+        # it is plausible against the commanded feed (<= 2x expected, LBK-47).
         required = required_rate_mm_s(
             expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
         )
-        return feed / 60.0 >= required
+        if rate < required:
+            return False
+        if expected_rate_mm_s is not None and expected_rate_mm_s > 0:
+            plausible_max = max(
+                expected_rate_mm_s * FEED_PLAUSIBILITY_MAX_RATIO,
+                MIN_PROGRESS_RATE_FLOOR_MM_S,
+            )
+            if rate > plausible_max:
+                return False
+        return True
     return progress.note(pos, now, expected_rate_mm_s=expected_rate_mm_s)
 
 
@@ -987,16 +1001,18 @@ class GrblStreamer:
                 self._malformed_run = 0
                 self.last_status = st
                 now = time.monotonic()
+                expected = self.expected_rate_mm_s(now)
                 # LBK-40 / LBK-46: judge progress against the segment executing at `now`
                 if status_shows_motion(
-                    st, tracker, now, expected_rate_mm_s=self.expected_rate_mm_s(now)
+                    st, tracker, now, expected_rate_mm_s=expected
                 ) and not clamped and poll_s > 0.0:
                     # meaningful motion: the planner is really executing, so a legitimate
                     # slow move may outlast the queued-motion budget — capped in total by
-                    # hard_deadline (LBK-32); feed-only evidence is capped by the base cap
-                    # alone (LBK-44 / D5-4)
+                    # hard_deadline (LBK-32). Plausible feed-only evidence keeps the
+                    # job-scaled cap (LBK-47); unknown-feed feed-only evidence stays
+                    # bounded by the base cap alone (LBK-44 / D5-4).
                     ceiling = hard_deadline
-                    if status_position(st) is None:
+                    if status_position(st) is None and (expected is None or expected <= 0):
                         ceiling = min(ceiling, feed_only_deadline)
                     deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), ceiling)
                 if status_observer is not None:

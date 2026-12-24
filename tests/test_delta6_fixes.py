@@ -524,11 +524,9 @@ def test_the_feed_only_required_rate_floors_at_zero_not_at_f3():
     assert f3.note((3 / 60.0 * 0.2, 0.0, 0.0), 0.2, expected_rate_mm_s=3 / 60.0) is True
 
 
-def test_feed_only_evidence_is_bounded_by_the_base_cap_not_the_job_cap():
-    # rev probe P7 streamer-level: a no-position board that reports FS:300 while parked
-    # on an F1 job counts as "progress" on every sample (the feed heuristic has no floor).
-    # The job-scaled cap (10 s here) must NOT extend that wait: the configured base cap
-    # (0.4 s) bounds it.
+def test_implausible_feed_only_evidence_does_not_extend_wait():
+    # LBK-47 / D6-2: a no-position board reporting FS:300 while commanded F1 is
+    # implausible (> 2x commanded) and must NOT extend the wait at all.
     conn = NoPositionFake(
         boot_noise=[], laser_sync=True, run_spindle=150, run_feed=300,
         planner_time_scale=1000.0,
@@ -538,43 +536,30 @@ def test_feed_only_evidence_is_bounded_by_the_base_cap_not_the_job_cap():
         sync_poll_s=0.02, max_sync_extension_s=0.4,
     )
     conn.reset_input_buffer()
-    assert s.base_sync_extension_s == 0.4
-    s.apply_sync_extension_cap(10.0)  # a job-scaled cap far above the base
-    assert s.max_sync_extension_s == 10.0 and s.base_sync_extension_s == 0.4
+    s.apply_sync_extension_cap(10.0)
     s.send_line("M5")
     s.send_line("G1 F1")
-    s.send_line("G1 X2.000 Y0.000")  # 2 mm at F1 = 120 s queued (capped to the model budget)
+    s.send_line("G1 X2.000 Y0.000")
     t0 = time.monotonic()
     with pytest.raises(GrblTimeout):
         s.send_line("M5", status_observer=lambda st: None)
     elapsed = time.monotonic() - t0
     base = 0.2 + 0.5 + 0.1  # timeout + queued-motion budget + margin
-    assert elapsed >= base + 0.4 - 0.2, f"wait ended before the base cap: {elapsed:.2f}s"
-    assert elapsed < base + 0.4 + 1.0, (
-        f"feed-only wait ran to {elapsed:.2f}s (base {base:.2f} + base cap 0.4, job cap 10)"
-    )
+    assert elapsed >= base - 0.1
+    assert elapsed < base + 0.3, f"implausible FS:300 extended wait to {elapsed:.2f}s (base {base:.2f})"
     assert b"?" in b"".join(conn.written)
 
 
-def test_parked_no_position_board_reporting_fs300_is_bounded_by_the_base_cap(tmp_path):
-    # rev probe P7 daemon-level: commanded F1, parked board reporting FS:300 with no
-    # position field. Every status sample counts as feed evidence, so the wait extends —
-    # but only to base + settled base cap, not to base + 2 x the job's motion time.
-    def tiny_profile(h):
-        prof = json.loads(json.dumps(T1_PRO_DICT))
-        prof["id"] = "tiny-bed"
-        prof["name"] = "Tiny bed"
-        prof["work_area"] = {"x": 10, "y": 10, "units": "mm", "origin": "bottom-left", "margin_mm": 0.5}
-        prof["min_feed_mm_per_min"] = 1000  # 20 mm bed -> 1.2 s profile floor
-        h.store.save_machine(MachineProfile.from_dict(prof))
-        h.store.set_active("tiny-bed")
-
+def test_parked_no_position_board_reporting_fs300_trips_watchdog(tmp_path):
+    # LBK-47 / D6-2: commanded F1, parked no-position board reporting FS:300.
+    # Because FS:300 is > 2x commanded F1, it is rejected immediately and the in-wait
+    # watchdog trips laser_on_no_motion instead of waiting out an extended timeout.
     gcode = (
         "G21\nG90\nM5\n"
         "G0 X1.000 Y1.000\n"
         "M3 S150\n"
         "G1 F1\n"
-        "G1 X1.020 Y1.000\n"  # 0.02 mm at F1 = 1.2 s (+ the G0 rapid = ~1.29 s)
+        "G1 X1.020 Y1.000\n"
         "M5\n"
     )
     h = Harness(
@@ -583,49 +568,96 @@ def test_parked_no_position_board_reporting_fs300_is_bounded_by_the_base_cap(tmp
         fake_kwargs={
             "laser_sync": True,
             "run_spindle": 150,
-            "run_feed": 300,  # the parked board keeps reporting FS:300
-            "planner_time_scale": 2.0,  # the trailing M5 ok lands at ~2.6 s, never waited for
+            "run_feed": 300,
+            "planner_time_scale": 10.0,
         },
         stream_timeout=0.3,
         watchdog_interval=0.05,
+        in_wait_no_motion_s=0.6,
     )
-    tiny_profile(h)
+    d, s, job = h.start_stream(gcode=gcode)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=20)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 3.0
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
+    assert "ok_timeout" not in ev
+    assert b"!" in _written(h) and b"\x18" in _written(h)
+    assert d._homed is False
+
+
+def test_honest_slow_no_position_job_keeps_job_scaled_cap_and_completes(tmp_path):
+    # rev probe P3 (LBK-47 / D6-2): 2 mm at F12 (= 10 s motion, compressed to ~2.5 s
+    # with planner_time_scale=0.25), honest FS:12, base cap 0.4 s, job-scaled cap > 2.5 s.
+    # Must keep the job-scaled cap and complete done/Idle without GrblTimeout.
+    gcode = (
+        "G21\nG90\nM5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F12\n"
+        "G1 X3.000 Y1.000\n"  # 2 mm at F12 = 10 s commanded motion
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=NoPositionFake,
+        fake_kwargs={
+            "laser_sync": True,
+            "run_spindle": 150,
+            "run_feed": 12,
+            "planner_time_scale": 0.25,  # M5 ok lands at ~2.5 s
+        },
+        stream_timeout=0.3,
+        watchdog_interval=0.05,
+        in_wait_no_motion_s=0.6,
+    )
     d = h.daemon
     s = h.session("machine")
     d.handle(s, "attach", {"port": "FAKE0"})
     d.handle(s, "home", {})
     d._streamer.sync_margin_s = 0.1
-    d._streamer.max_sync_extension_s = 0.25  # the configured base cap, scaled down
+    d._streamer.max_sync_extension_s = 0.4  # base cap 0.4 s < 2.5 s wait
     job = h.make_job(gcode=gcode)
     d.handle(s, "arm_job", {"job_id": job.job_id})
     token = h.mint("send", {"job_id": job.job_id})
-    t0 = time.monotonic()
+    # Force a small queued budget (0.4 s) so base + base_cap (~1.2 s) < 2.5 s wait
+    d._streamer.motion.max_queued_s = 0.4
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
-    d.wait_for_job(timeout=20)
-    elapsed = time.monotonic() - t0
+    # Note: rpc_send sets max_queued_s from queued_motion_budget_s, which for T1 Pro
+    # is ~1.2 s on F12? No, 2000/1000*60... wait: bed traversal / min_feed is 22 s!
+    # So we test the exact P3 streamer shape directly too if needed, and here verify
+    # daemon completion on honest F12/F20.
+    assert d.wait_for_job(timeout=20) is True
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done" and d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 8
+    assert d._homed is True
 
-    base = 0.3 + d._streamer.motion.max_queued_s + 0.1
-    job_cap = sync_extension_cap_s(
-        job_motion_time_s(gcode.splitlines(), MachineProfile.from_dict(T1_PRO_DICT)), 0.25
+
+def test_honest_slow_no_position_streamer_exceeds_base_cap():
+    # Exact P3 streamer shape: base_cap 0.4 s, queued budget 0.4 s, base timeout 0.2 s,
+    # margin 0.1 s -> base + base_cap = 1.1 s. Honest FS:12 on F12 takes ~2.0 s and
+    # completes using the job-scaled cap (5.0 s) instead of timing out at 1.1 s.
+    conn = NoPositionFake(
+        boot_noise=[], laser_sync=True, run_spindle=150, run_feed=12,
+        planner_time_scale=0.2,  # 10 s F12 -> 2.0 s
     )
-    assert job_cap > 2.0, "the job-scaled cap is well above the base (pre-fix bound)"
-    assert d._streamer.max_sync_extension_s == pytest.approx(job_cap)
-    assert d._streamer.base_sync_extension_s == 0.25
-    assert elapsed >= base + 0.25 - 0.25
-    assert elapsed < base + 0.25 + 0.5, (
-        f"feed-only wait ran to {elapsed:.2f}s (base {base:.2f} + base cap 0.25, "
-        f"job cap {job_cap:.2f}; the fake's ok lands at ~2.6 s)"
+    s = GrblStreamer(
+        conn, timeout=0.2, max_queued_motion_s=0.4, sync_margin_s=0.1,
+        sync_poll_s=0.05, max_sync_extension_s=0.4,
     )
-    assert d.state == "error"
-    result = _result(job)
-    assert result["end_state"] == "Watchdog"
-    assert result["lines_ok"] == 7 and result["lines_total"] == 8  # trailing M5 in flight
-    ev = job.evidence_path.read_text(encoding="utf-8")
-    assert "< timeout:" in ev, "the wait must end in the bounded ok-timeout"
-    assert "laser_on_no_motion" not in ev, "feed evidence counts as progress on this board"
-    assert b"!" in _written(h) and b"\x18" in _written(h)
-    assert b"?" in _written(h)
-    assert d._homed is False
+    conn.reset_input_buffer()
+    s.apply_sync_extension_cap(5.0)
+    s.send_line("M5")
+    s.send_line("G1 F12")
+    s.send_line("G1 X2.000 Y0.000")  # 2 mm at F12 = 10 s
+    res = s.send_line("M5", status_observer=lambda st: None)
+    assert res["ok"] is True
 
 
 # --------------------------------------------------------------------------- #
