@@ -369,9 +369,9 @@ Preconditions: `laserbeakd devices` → `COM8` with `vid 1A86`, `pid 7523`, `hwi
 - **Severity:** Low / papercut (input validation).
 - **Component:** `src/laserbeakd/daemon.py` `rpc_prepare_job` → `artwork.prepare_job(size_mm=...)` (no type check before `float()`).
 - **Reproduction:** `prepare_job` RPC with `{"source": "…svg", "material_id": "qa-lowpower", "size_mm": [10, 10]}`.
-- **Observed:** `{"code": -32603, "message": "TypeError: float() argument must be a string or a real number, not 'list'"}` (`run_log.json` → `phase2_prepare_frame`), i.e. an internal-error envelope for a caller mistake; the MCP schema says number, so a schema-following client is unaffected.
-- **Expected:** `-32602` ("size_mm must be a number").
-- **Root-cause hypothesis:** `artwork.prepare_job` calls `float(size_mm)` without catching `TypeError`; `rpc_prepare_job` only converts `ArtworkError` to `ERR_PARAMS`.
+- **Observed:** `{"code": -32603, "message": "TypeError: float() argument must be a string or a real number, not 'list'"}` (`run_log.json` → `phase2_prepare_frame`), i.e. an internal-error envelope for a caller mistake; the MCP schema says number, so a schema-following client is unaffected. The failed call also left an **orphan job folder** in the jobs dir (`jobs/20261223-175549-lbk9-square-10mm/` with only `input.svg`);
+- **Expected:** `-32602` ("size_mm must be a number") and no job folder on a rejected request.
+- **Root-cause hypothesis:** `artwork.prepare_job` creates the job folder (copies the input) before `float(size_mm)` is evaluated and has no `TypeError` handling; `rpc_prepare_job` only converts `ArtworkError` to `ERR_PARAMS`. (The orphan folder was left in the data root, not deleted, per the QA rule not to prune job history.)
 
 ### Observations (not defects)
 - **LBK-28 budget is inert on the T1 Pro profile:** `queued_motion_budget_s = min(30, max(min(30, bed 110 mm / min_feed 60 × 60 = 110 s), job queued))` → always the **30 s** ceiling here (square job queued 12.743 s, parked job 30.0 s → budget 30.0 s). The job-derived term only matters with `min_feed_mm_per_min` > ~220 mm/min.
