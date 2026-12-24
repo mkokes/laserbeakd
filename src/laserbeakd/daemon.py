@@ -30,20 +30,17 @@ from laserbeakd.store import ProfileStore
 from laserbeakd.transport import (
     MAX_QUEUED_MOTION_S,
     MAX_SYNC_EXTENSION_S,
-    MIN_PROGRESS_FEED_MM_PER_MIN,
     MIN_PROGRESS_RATE_MM_S,
-    PROGRESS_RATE_TOLERANCE,
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
     GrblWaitAbort,
     HeadProgress,
     MotionModel,
+    evaluate_status_motion,
     probe,
-    required_rate_mm_s,
     status_feed_mm_per_min,
     status_position,
-    status_shows_motion,
 )
 
 LEVELS = {"read": 0, "design": 1, "machine": 2}
@@ -264,21 +261,35 @@ IN_WAIT_NO_MOTION_FLOOR_S = 5.0
 
 
 def _normalize_port(port: str) -> str:
-    """Normalise a serial port name for the ownership compare (LBK-38a).
+    """Normalise a serial port name for the ownership compare (LBK-38a / D4-8).
 
-    Strips the Windows device-namespace prefix (`\\\\.\\FAKE0` / `//./FAKE0` → `FAKE0`) and
+    Strips Windows device-namespace prefixes (`\\\\.\\COM8`, `//./COM8`, `\\\\?\\COM8`,
+    `//?/COM8`, `\\.\\COM8` → `COM8`) and trailing colons (`COM8:` → `COM8`), and
     dereferences POSIX aliases (`/dev/serial/by-id/...` → the real tty) with `realpath`.
     """
     s = str(port).strip()
-    if s.lower().startswith(("\\\\.\\", "//./")):
-        s = s[4:]
+    for prefix in ("\\\\.\\", "//./", "\\\\?\\", "//?/", "\\.\\"):
+        if s.startswith(prefix):
+            s = s[len(prefix) :]
+            break
     if s.startswith("/"):
         try:
             s = os.path.realpath(s)
         except OSError:
             pass
         return s.rstrip("/").lower()
-    return s.lower()
+    return s.rstrip(":").lower()
+
+
+def _motion_evidence(st: dict[str, Any] | None) -> str:
+    """Which basis the in-wait no-motion rule uses for ``st`` (position | feed | none)."""
+    if not st:
+        return "none"
+    if status_position(st) is not None:
+        return "position"
+    if status_feed_mm_per_min(st) is not None:
+        return "feed"
+    return "none"
 
 
 def _same_port(a: str, b: str) -> bool:
@@ -782,6 +793,10 @@ class Daemon:
             # LBK-40 / D4-6: always present — True until a fresh poll is made in this call
             # (detached, streaming, or a poll skipped behind a busy serial lock)
             "machine_status_stale": True,
+            # LBK-41 / D4-3: which basis the in-wait no-motion rule uses (position|feed|none)
+            "motion_evidence": _motion_evidence(
+                self._last_machine_status if not self._serial_lost else None
+            ),
             "session_id": session.id,
             "session_level": session.level,
         }
@@ -816,7 +831,8 @@ class Daemon:
                         "wpos": None,
                         "mpos": None,
                         "fs": None,
-                        "machine_status_stale": False,
+                        "machine_status_stale": True,
+                        "motion_evidence": "none",
                     }
                 )
             else:
@@ -825,6 +841,7 @@ class Daemon:
                 out["mpos"] = (self._last_machine_status or {}).get("mpos")
                 out["fs"] = (self._last_machine_status or {}).get("fs")
                 out["machine_status_stale"] = not polled
+                out["motion_evidence"] = _motion_evidence(self._last_machine_status)
         return out
 
     def rpc_get_job(self, session: Session, params: dict) -> dict:
@@ -1551,20 +1568,9 @@ class Daemon:
         if tracker is None:
             tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
             state["progress"] = tracker
-        moved = status_shows_motion(st, tracker, now, expected_rate_mm_s=expected_rate_mm_s)
-        # diagnostics for the intervention audit: why was this sample progress or not?
-        if status_position(st) is None:
-            # LBK-35 feed-only evidence: the reported feed was compared, not a rate
-            required = required_rate_mm_s(
-                expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
-            )
-            feed = status_feed_mm_per_min(st)
-            observed = None if feed is None else feed / 60.0
-            basis = "feed"
-        else:
-            required = tracker.required_rate_mm_s(expected_rate_mm_s) * PROGRESS_RATE_TOLERANCE
-            observed = tracker.last_rate_mm_s
-            basis = "position"
+        moved, basis, required, observed = evaluate_status_motion(
+            st, tracker, now, expected_rate_mm_s=expected_rate_mm_s
+        )
         self._last_motion_sample = {
             "basis": basis,
             "observed_rate_mm_s": None if observed is None else round(observed, 4),
@@ -1603,7 +1609,12 @@ class Daemon:
             return None
         self._last_machine_status = st
         reason, _moved = self._note_watchdog_status(
-            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s(now)
+            st,
+            state,
+            now,
+            expected_rate_mm_s=streamer.expected_rate_mm_s(
+                now, hold=str(st.get("state", "")).startswith("Hold")
+            ),
         )
         return reason
 
@@ -1680,6 +1691,13 @@ class Daemon:
                         if reason:
                             self._trigger_watchdog(reason)
                             end_state = "Watchdog"
+                            break
+                        if self._serial_lost:
+                            msg = f"serial error: {self._serial_lost_error}"
+                            errors.append(msg)
+                            job.errors = errors
+                            ev.write(f"< {msg}\n")
+                            end_state = "Error"
                             break
                     # per-line safety gate: envelope clamp, S/F caps, homed-before-move
                     violation = validate_stream_line(line, profile, self._homed)

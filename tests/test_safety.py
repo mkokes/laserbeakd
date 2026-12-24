@@ -242,7 +242,7 @@ def test_send_path_guard_rejects_over_speed_and_unhomed(tmp_path):
     assert result["lines_ok"] == 1
     assert any("exceeds $30" in e for e in result["errors"])
     # homed check re-done per line: simulate losing homing mid-job (slowed fake)
-    h2 = Harness(tmp_path / "b", fake_kwargs={"reply_delay": 0.02})
+    h2 = Harness(tmp_path / "b", fake_kwargs={"reply_delay": 0.02}, stream_timeout=1.0)
     d2 = h2.daemon
     s2 = h2.session("machine")
     d2.handle(s2, "attach", {"port": "FAKE0"})

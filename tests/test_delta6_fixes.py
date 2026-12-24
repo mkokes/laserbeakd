@@ -628,10 +628,6 @@ def test_honest_slow_no_position_job_keeps_job_scaled_cap_and_completes(tmp_path
     # Force a small queued budget (0.4 s) so base + base_cap (~1.2 s) < 2.5 s wait
     d._streamer.motion.max_queued_s = 0.4
     d.handle(s, "send", {"job_id": job.job_id, "token": token})
-    # Note: rpc_send sets max_queued_s from queued_motion_budget_s, which for T1 Pro
-    # is ~1.2 s on F12? No, 2000/1000*60... wait: bed traversal / min_feed is 22 s!
-    # So we test the exact P3 streamer shape directly too if needed, and here verify
-    # daemon completion on honest F12/F20.
     assert d.wait_for_job(timeout=20) is True
     assert d.state == "idle"
     assert d._last_job["state"] == "done" and d._last_job["end_state"] == "Idle"
@@ -856,7 +852,7 @@ def test_per_job_extension_budget_is_cumulative_across_waits():
 
 def test_fake_planner_blocks_withholds_at_capacity_and_syncs_via_blocks():
     # D6-6: FakeGrblSerial(planner_blocks=16) withholds on the 16th buffered block
-    # (15 queued + 1 executing) and sync waits on the unified _blocks model.
+    # (14 queued + 1 executing acked, 16th withheld) and sync waits on the unified _blocks model.
     conn = FakeGrblSerial(
         boot_noise=[], banner="", laser_sync=True, planner_blocks=16, planner_time_scale=1.0,
     )
@@ -869,3 +865,59 @@ def test_fake_planner_blocks_withholds_at_capacity_and_syncs_via_blocks():
         assert conn.readline() == b"ok\n", f"block {i} should fit in 16-block planner"
     conn.write(b"G1 X16.0 Y0.0\n")
     assert conn.readline() == b"", "16th block should withhold ok until head drains"
+
+
+# --------------------------------------------------------------------------- #
+# LBK-49: delta-7 leftovers (N1, M3, N4)
+# --------------------------------------------------------------------------- #
+
+
+def test_motion_model_drain_ignores_out_of_order_timestamp_and_pauses_on_hold():
+    # N1: earlier timestamp must not rewind _at and double-drain on next call.
+    # M3: advance=False (Hold) updates _at without consuming queued segments.
+    m = MotionModel(rapid_feed_mm_per_min=1000.0)
+    m.note("M3 S150", 0.0)
+    m.note("G1 F60", 0.0)
+    m.note("G1 X1.0 Y0.0", 0.0)  # 1.0 s at F60
+    m.note("G1 F300", 0.0)
+    m.note("G1 X6.0 Y0.0", 0.0)  # 1.0 s at F300
+
+    # Advance 0.4 s into F60 segment
+    assert m.expected_feed_mm_per_min(0.4) == 60.0
+    # Out-of-order earlier timestamp (0.2 < 0.4) must be ignored
+    assert m.expected_feed_mm_per_min(0.2) == 60.0
+    # At 0.6 s total (0.2 s after 0.4, NOT 0.4 s after 0.2), still in F60 (0.4 s left)
+    assert m.expected_feed_mm_per_min(0.6) == 60.0
+
+    # Simulate Hold from t=0.6 to t=5.0: advance=False freezes the FIFO
+    assert m.expected_feed_mm_per_min(5.0, advance=False) == 60.0
+    # Resume at t=5.2 (0.2 s elapsed since 5.0): still 0.2 s left in F60!
+    assert m.expected_feed_mm_per_min(5.2) == 60.0
+    # At t=5.5 (0.5 s after resume): now in F300
+    assert m.expected_feed_mm_per_min(5.5) == 300.0
+
+
+def test_unknown_feed_feed_only_evidence_bounded_by_base_cap_not_job_cap():
+    # N4: retained unknown-feed (expected is None) base-cap ceiling test.
+    # Even when max_sync_extension_s is raised above base_sync_extension_s,
+    # a no-position board with unknown commanded feed (G0 rapid) is bounded by
+    # base_sync_extension_s (0.3 s), not max_sync_extension_s (2.0 s).
+    conn = NoPositionFake(
+        boot_noise=[], laser_sync=True, run_spindle=0, run_feed=300,
+        planner_time_scale=10.0,  # ok never arrives in test window
+    )
+    s = GrblStreamer(
+        conn, timeout=0.2, max_queued_motion_s=0.3, sync_margin_s=0.1,
+        sync_poll_s=0.05, max_sync_extension_s=0.3,
+    )
+    conn.reset_input_buffer()
+    s.apply_sync_extension_cap(2.0)  # job-scaled cap = 2.0 s > base 0.3 s
+    assert s.base_sync_extension_s == 0.3
+    assert s.max_sync_extension_s == 2.0
+    # G0 (rapid) has expected_rate_mm_s = None; send M5 after G0 so sync=True
+    s.send_line("G0 X5.0 Y0.0")
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s.send_line("M5")
+    elapsed = time.monotonic() - t0
+    assert elapsed < 1.2, f"unknown-feed wait exceeded base cap: {elapsed:.2f}s"

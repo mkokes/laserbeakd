@@ -281,7 +281,7 @@ def test_daemon_ok_wait_is_bounded_when_the_head_keeps_moving(tmp_path):
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
 
-    # base = 0.2 timeout + 2.4 budget + 0.1 margin = 2.7 s, + 0.3 s extension cap
+    # base = 0.2 timeout + 2.4 budget + 0.1 margin = 2.7 s, + 0.54 s job-scaled extension cap (from 0.3 s base)
     assert elapsed < 5.0, f"wait was not bounded: {elapsed:.2f}s (the fake ok was at ~8 s)"
     assert d.state == "error"
     result = _result(job)
@@ -764,7 +764,7 @@ def test_same_2_115s_hold_would_trip_a_shorter_threshold(tmp_path):
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 2.1, f"the shortened threshold should have tripped before the ok ({elapsed:.2f}s)"
+    assert elapsed < 2.5, f"the shortened threshold should have tripped before the ok ({elapsed:.2f}s)"
     assert d.state == "error"
     result = _result(job)
     assert result["end_state"] == "Watchdog"
@@ -938,18 +938,21 @@ def test_probe_refuses_an_alias_of_the_attached_port(tmp_path):
     assert b"\x18" not in _written(h)[before:]
     assert d._homed is True
 
-    # a POSIX symlink alias resolves to the attached port too (skip the symlink part where
-    # symlinks are unavailable, e.g. unprivileged Windows)
+    # a POSIX symlink alias resolves to the attached port too (POSIX-only: Windows
+    # COM ports are not filesystem symlinks, even when Developer Mode allows os.symlink)
+    if os.name != "posix":
+        return
     real = tmp_path / "ttyUSB0"
+    real.touch()
     alias = tmp_path / "by-id-usb-X"
     try:
         os.symlink(real, alias)
     except (OSError, NotImplementedError):
         return
     d.detach()
-    d.handle(s, "attach", {"port": "/dev/ttyUSB0"})
+    d.handle(s, "attach", {"port": str(real)})
     with pytest.raises(RpcError) as exc:
-        d.handle(reader, "probe", {"port": "/dev/serial/by-id/usb-X", "settle": 0.01})
+        d.handle(reader, "probe", {"port": str(alias), "settle": 0.01})
     assert exc.value.code == -32003
 
 

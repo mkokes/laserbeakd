@@ -766,3 +766,138 @@ def test_malformed_status_streak_is_per_wait_and_reset_on_a_good_parse():
     assert st["state"] == "Idle" and s._malformed_run == 0
     # the streak still fails closed when it really is 3 in a row inside one wait
     assert MAX_MALFORMED_STATUS == 3
+
+
+# --------------------------------------------------------------------------- #
+# LBK-41: delta-4 leftovers + delta-5 nits
+# --------------------------------------------------------------------------- #
+
+
+def test_get_status_exposes_motion_evidence_and_stale_on_poll_error(tmp_path, monkeypatch):
+    # D4-3 + D5-5: motion_evidence reports position|feed|none; poll_error sets stale=True
+    h = Harness(tmp_path)
+    d = h.daemon
+    reader = h.session("read")
+    detached = d.handle(reader, "get_status", {})
+    assert detached["motion_evidence"] == "none"
+
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    pos_status = d.handle(reader, "get_status", {})
+    assert pos_status["motion_evidence"] == "position"
+    assert pos_status["machine_status_stale"] is False
+
+    # No-position status with feed -> "feed"
+    monkeypatch.setattr(
+        d._streamer,
+        "request_status",
+        lambda: {"state": "Idle", "mpos": None, "wpos": None, "feed": 300.0, "spindle": 0.0},
+    )
+    feed_status = d.handle(reader, "get_status", {})
+    assert feed_status["motion_evidence"] == "feed"
+    assert feed_status["machine_status_stale"] is False
+
+    # Poll error (OSError) -> serial_lost, machine_status_stale=True, motion_evidence="none"
+    def _boom():
+        raise OSError("usb unplugged")
+
+    monkeypatch.setattr(d._streamer, "request_status", _boom)
+    lost_status = d.handle(reader, "get_status", {})
+    assert lost_status["serial_lost"] is True
+    assert lost_status["machine_status_stale"] is True
+    assert lost_status["motion_evidence"] == "none"
+
+
+def test_normalize_port_handles_win_device_and_colon_aliases():
+    # D4-8: \\?\COM8, \.\COM8, COM8: must all normalise to com8
+    from laserbeakd.daemon import _normalize_port, _same_port
+
+    aliases = [
+        "COM8",
+        "com8",
+        " COM8 ",
+        r"\\.\COM8",
+        "//./COM8",
+        r"\\?\COM8",
+        "//?/COM8",
+        r"\.\COM8",
+        "COM8:",
+        " com8: ",
+    ]
+    assert {_normalize_port(a) for a in aliases} == {"com8"}
+    for a in aliases[1:]:
+        assert _same_port("COM8", a)
+
+
+def test_material_preset_rejects_feed_below_emit_floor():
+    # D4-10(a): MaterialPreset rejects feed_mm_per_min < 0.001 so result matches emit_gcode
+    from laserbeakd.profiles import MaterialPreset, ValidationError
+
+    with pytest.raises(ValidationError, match="0.001"):
+        MaterialPreset.from_dict(
+            {
+                "schema_version": 1,
+                "id": "too-slow",
+                "power_s": 100,
+                "feed_mm_per_min": 0.0005,
+                "passes": 1,
+            }
+        )
+    ok = MaterialPreset.from_dict(
+        {
+            "schema_version": 1,
+            "id": "at-floor",
+            "power_s": 100,
+            "feed_mm_per_min": 0.001,
+            "passes": 1,
+        }
+    )
+    assert ok.feed_mm_per_min == 0.001
+
+
+def test_prepare_job_flags_power_clamped_to_s_max(tmp_path):
+    # D4-11: power_s > $30 is flagged in preflight.issues, warnings, and gcode header
+    from laserbeakd.artwork import prepare_job
+    from laserbeakd.profiles import MaterialPreset
+
+    h = Harness(tmp_path)
+    h.store.save_material(
+        MaterialPreset.from_dict(
+            {
+                "schema_version": 1,
+                "id": "overpower",
+                "power_s": 1500,
+                "feed_mm_per_min": 300,
+                "passes": 1,
+                "match": {"material": "overpower"},
+            }
+        )
+    )
+    svg = tmp_path / "box.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+        '<rect x="1" y="1" width="8" height="8" fill="none" stroke="black"/></svg>',
+        encoding="utf-8",
+    )
+    res = prepare_job(h.roots, svg, material="overpower")
+    assert res["power_s"] == 1000.0
+    codes = [i["code"] for i in res["preflight"]["issues"]]
+    assert "power_clamped_to_s_max" in codes
+    assert any("$30=1000" in w for w in res["warnings"])
+    gcode = (h.roots.jobs_dir / res["job_id"] / "job.gcode").read_text(encoding="ascii")
+    assert "; WARNING: preset power S1500 exceeds $30=1000" in gcode
+
+
+def test_evaluate_status_motion_single_source_of_truth():
+    # D5-6: evaluate_status_motion returns (moved, basis, required, observed)
+    from laserbeakd.transport import evaluate_status_motion
+
+    p = HeadProgress(0.5)
+    st_feed = {"state": "Run", "mpos": None, "wpos": None, "feed": 12.0, "spindle": 150.0}
+    moved, basis, req, obs = evaluate_status_motion(
+        st_feed, p, 0.0, expected_rate_mm_s=20.0 / 60.0
+    )
+    assert moved is True and basis == "feed"
+    assert req == pytest.approx(20.0 / 60.0 * 0.5, rel=1e-4)
+    assert obs == pytest.approx(12.0 / 60.0, rel=1e-4)
+    assert status_shows_motion(st_feed, p, 0.0, expected_rate_mm_s=20.0 / 60.0) is True
