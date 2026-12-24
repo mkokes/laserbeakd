@@ -271,6 +271,109 @@ def test_parse_status_and_get_status_resolve_wpos_from_mpos_and_wco(tmp_path):
     assert gs2["wpos"] == [15.0, 20.0, 0.0]
 
 
+class _MposOnlyT1ProFake(FakeGrblSerial):
+    """Simulates Hanboost T1 Pro with $10=1: MPos only, never emits WCO:."""
+
+    def __init__(self, *, g54: str = "0.000,0.000,0.000", active_wcs: str = "G54", **kw):
+        super().__init__(**kw)
+        self.g54 = g54
+        self.active_wcs = active_wcs
+        self.mpos = [0.0, 0.0, 0.0]
+        self.query_counts = {"$G": 0, "$#": 0}
+
+    def _status_line(self) -> str:
+        x, y, z = self.mpos
+        return f"<Idle|MPos:{x:.3f},{y:.3f},{z:.3f}|FS:0,0|Ov:100,100,100>"
+
+    def _process(self, line: str) -> None:
+        cmd = line.strip().upper()
+        if cmd == "$G":
+            self.query_counts["$G"] += 1
+            self._emit(f"[GC:G0 {self.active_wcs} G17 G21 G90 G94 M5 M9 T0 F0 S0]")
+            self._emit("ok")
+            return
+        if cmd == "$#":
+            self.query_counts["$#"] += 1
+            self._emit(f"[G54:{self.g54}]")
+            self._emit("[G55:1.000,2.000,0.000]")
+            self._emit("ok")
+            return
+        super()._process(line)
+
+
+class _ErrorOnOffsetsFake(_MposOnlyT1ProFake):
+    """Board that returns error:20 on $# (and/or $G)."""
+
+    def _process(self, line: str) -> None:
+        cmd = line.strip().upper()
+        if cmd == "$#":
+            self.query_counts["$#"] += 1
+            self._emit("error:20")
+            return
+        super()._process(line)
+
+
+class _TimeoutOnOffsetsFake(_MposOnlyT1ProFake):
+    """Board that never answers $# (simulates timeout)."""
+
+    def _process(self, line: str) -> None:
+        cmd = line.strip().upper()
+        if cmd == "$#":
+            self.query_counts["$#"] += 1
+            return  # no ok/error -> timeout
+        super()._process(line)
+
+
+def test_get_status_resolves_wpos_for_mpos_only_board_no_wco(tmp_path):
+    """LBK-22-F1 (a): MPos-only board with no WCO ever resolves wpos and caches WCO."""
+    h = Harness(tmp_path, fake_cls=_MposOnlyT1ProFake)
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+
+    gs1 = h.daemon.handle(s, "get_status", {})
+    assert gs1["mpos"] == [0.0, 0.0, 0.0]
+    assert gs1["wpos"] == [0.0, 0.0, 0.0]
+
+    h.fakes[0].mpos = [12.5, 7.25, 0.0]
+    gs2 = h.daemon.handle(s, "get_status", {})
+    assert gs2["mpos"] == [12.5, 7.25, 0.0]
+    assert gs2["wpos"] == [12.5, 7.25, 0.0]
+    # Hot status-poll path must not re-query $G/$# on every poll
+    assert h.fakes[0].query_counts["$G"] <= 1
+    assert h.fakes[0].query_counts["$#"] <= 1
+
+
+def test_get_status_resolves_wpos_from_nonzero_g54_offset(tmp_path):
+    """LBK-22-F1 (c): non-zero G54 from $# yields wpos = mpos - G54."""
+    h = Harness(tmp_path, fake_cls=_MposOnlyT1ProFake, fake_kwargs={"g54": "5.000,10.000,0.000"})
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.fakes[0].mpos = [15.0, 25.0, 0.0]
+
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["mpos"] == [15.0, 25.0, 0.0]
+    assert gs["wpos"] == [10.0, 15.0, 0.0]
+
+
+@pytest.mark.parametrize("fake_cls", [_ErrorOnOffsetsFake, _TimeoutOnOffsetsFake])
+def test_get_status_falls_back_to_zero_wco_when_offsets_error_or_timeout(tmp_path, fake_cls):
+    """LBK-22-F1 (d): error or timeout on $# still attaches and falls back to [0,0,0]."""
+    h = Harness(tmp_path, fake_cls=fake_cls, stream_timeout=0.1)
+    s = h.session("machine")
+    att = h.daemon.handle(s, "attach", {"port": "FAKE"})
+    assert att["attached"] is True
+
+    h.fakes[0].mpos = [3.0, 4.0, 0.0]
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["mpos"] == [3.0, 4.0, 0.0]
+    assert gs["wpos"] == [3.0, 4.0, 0.0]
+
+    # Subsequent poll does not stall or re-query $#
+    gs2 = h.daemon.handle(s, "get_status", {})
+    assert gs2["wpos"] == [3.0, 4.0, 0.0]
+    assert h.fakes[0].query_counts["$#"] == 1
+
+
 # --------------------------------------------------------------------------- #
 # LBK-50: delta-8 follow-ups (D8-1..D8-5, D8-7, D8-9)
 # --------------------------------------------------------------------------- #
