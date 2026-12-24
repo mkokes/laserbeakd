@@ -545,13 +545,20 @@ def probe(
         while _read_line(conn):
             pass
 
-        # $I → [KEY:VALUE]... ok (ignore a stray ok that arrives before any info line)
+        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before VER/OPT lines)
         write_line("$I")
         info_lines: list[str] = []
+
+        def _has_ver_or_opt() -> bool:
+            for x in info_lines:
+                m = _INFO_RE.match(x.strip())
+                if m and m.group(1).upper() in ("VER", "OPT"):
+                    return True
+            return False
+
         found, line = _read_until(
             conn,
-            lambda ln: ln.strip() == "ok"
-            and any(_INFO_RE.match(x.strip()) for x in info_lines),
+            lambda ln: ln.strip() == "ok" and _has_ver_or_opt(),
             timeout,
             sink=info_lines,
         )

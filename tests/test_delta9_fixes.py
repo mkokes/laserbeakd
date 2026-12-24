@@ -9,7 +9,7 @@ from test_delta2_fixes import SQUARE_13, Harness
 
 from laserbeakd.daemon import ERR_STATE, RpcError
 from laserbeakd.fake_serial import FakeGrblSerial
-from laserbeakd.transport import parse_status
+from laserbeakd.transport import parse_status, probe
 
 
 class _RunThenIdleFake(FakeGrblSerial):
@@ -255,4 +255,60 @@ def test_job_level_hold_and_door_pause_pauses_fifo_drain_and_resumes(tmp_path, p
     assert is_paused_state("Hold:0")
     assert is_paused_state("Door:1")
     assert not is_paused_state("Run")
+
+
+# --------------------------------------------------------------------------- #
+# LBK-24: probe after Ctrl-X reset ignores boot [MSG:...] + ok before $I reply
+# --------------------------------------------------------------------------- #
+
+
+class _BootMsgBurstFake(FakeGrblSerial):
+    """Simulates a board whose Ctrl-X reset emits banner+ok, then [MSG:...] + ok before $I."""
+
+    def __init__(self, **kw):
+        super().__init__(
+            banner="Grbl 1.1h ['$' for help]",
+            producer="THMG LS WIFI V1.1",
+            version="1.1h.20261006:",
+            boot_noise=[],
+            reset_on_open=False,
+            banner_on_nudge=False,
+            **kw,
+        )
+        self._inject_boot_msg_on_i = False
+
+    def _on_reset(self) -> None:
+        super()._on_reset()
+        self._inject_boot_msg_on_i = True
+
+    def _process(self, line: str) -> None:
+        cmd = line.strip().upper()
+        if cmd == "$I" and self._inject_boot_msg_on_i:
+            self._inject_boot_msg_on_i = False
+            # Boot [MSG:...] + ok arriving after probe's drain gap, before $I reply
+            self._emit("[MSG:TELNET Started 8080]")
+            self._emit("ok")
+            self._emit(f"[VER:{self.version}]")
+            self._emit(f"[PRODUCER:{self.producer}]")
+            self._emit("[OPT:VPH,63,512]")
+            self._emit("ok")
+            return
+        super()._process(line)
+
+
+def test_probe_after_reset_ignores_boot_msg_and_ok_before_dollar_i():
+    def factory(**_kw):
+        return _BootMsgBurstFake()
+
+    res = probe("FAKE", baud=115200, timeout=1.0, settle=0.05, serial_factory=factory)
+    assert res.ok is True
+    assert res.healthy is True
+    assert res.banner_source == "soft_reset"
+    assert res.version == "1.1h.20261006:"
+    assert res.producer == "THMG LS WIFI V1.1"
+    assert res.options == "VPH,63,512"
+    assert res.info["VER"] == "1.1h.20261006:"
+    assert res.info["PRODUCER"] == "THMG LS WIFI V1.1"
+    assert res.info["OPT"] == "VPH,63,512"
+
 
