@@ -27,12 +27,15 @@ from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import ProfileStore
 from laserbeakd.transport import (
     MAX_QUEUED_MOTION_S,
+    MIN_PROGRESS_RATE_MM_S,
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
     GrblWaitAbort,
+    HeadProgress,
     MotionModel,
     probe,
+    status_position,
 )
 
 LEVELS = {"read": 0, "design": 1, "machine": 2}
@@ -386,6 +389,7 @@ class Daemon:
         token_ttl: float = 300.0,
         watchdog_interval: float = 0.2,
         watchdog_no_motion_s: float = 2.0,
+        min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
@@ -397,6 +401,9 @@ class Daemon:
         self.token_ttl = token_ttl
         self.watchdog_interval = watchdog_interval
         self.watchdog_no_motion_s = watchdog_no_motion_s
+        # LBK-32: minimum head speed that counts as real progress (mm/s); a creep below
+        # it is treated as beam-on/no-motion
+        self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
         self._state = "idle"
         self._state_lock = threading.RLock()
         self._job: JobProgress | None = None
@@ -1169,25 +1176,30 @@ class Daemon:
             except Exception:
                 pass
 
-    def _note_watchdog_status(
-        self, st: dict, state: dict, now: float | None = None
-    ) -> tuple[str | None, bool]:
+    def _note_watchdog_status(self, st: dict, state: dict, now: float | None = None) -> tuple[str | None, bool]:
         """Apply the beam-on / no-motion rule to one controller status sample.
 
         Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
         means the same thing whether the daemon is between lines or waiting for a
-        planner-synced `ok`. Returns (reason, moved): `moved` is True only when an
-        existing position sample changed (positive evidence the head is advancing).
+        planner-synced `ok`. Returns (reason, moved).
+
+        LBK-32: `moved` is positive evidence of *meaningful* progress — the head advanced
+        at least `HeadProgress.min_rate_mm_s` since the last progress anchor — not any
+        position delta. A head that ticks, oscillates or creeps slower than that is
+        treated as no-motion (the timer keeps running) and the rule intervenes.
         """
         now = time.monotonic() if now is None else now
-        pos = tuple(st.get("wpos") or st.get("mpos") or ())
-        baseline = state.get("last_pos") is None
-        moved = (not baseline) and pos != state["last_pos"]
-        if baseline or moved:
-            state["last_pos"] = pos
+        tracker = state.get("progress")
+        if tracker is None:
+            tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
+            state["progress"] = tracker
+        moved = tracker.note(status_position(st), now)
+        if state.get("last_motion_at") is None:
+            state["last_motion_at"] = now
+        if moved:
             state["last_motion_at"] = now
         laser_on = bool(st.get("spindle"))
-        if laser_on and (now - state.get("last_motion_at", now)) >= self.watchdog_no_motion_s:
+        if laser_on and (now - state["last_motion_at"]) >= self.watchdog_no_motion_s:
             return "laser_on_no_motion", moved
         return None, moved
 
@@ -1240,7 +1252,16 @@ class Daemon:
         errors: list[str] = []
         end_state = "Idle"
         aborted = False
-        wd_state: dict = {"last_pos": None, "last_motion_at": time.monotonic(), "last_poll": 0.0}
+        wd_state: dict = {
+            "last_motion_at": time.monotonic(),
+            "last_poll": 0.0,
+            # LBK-32: a profile that declares a slower floor than the default minimum rate
+            # gets that lower rate (a job at its declared slowest feed is legitimate);
+            # otherwise the default 0.5 mm/s (30 mm/min) applies.
+            "min_progress_mm_s": min(
+                self.min_progress_rate_mm_s, profile.min_feed_mm_per_min / 60.0
+            ),
+        }
         wait_observer = self._make_wait_observer(wd_state)
         try:
             with folder.evidence_path.open("w", encoding="utf-8") as ev:

@@ -16,6 +16,25 @@ import serial
 # tiny `min_feed_mm_per_min` would turn the dead-board watchdog into a multi-minute wait.
 MAX_QUEUED_MOTION_S = 30.0
 
+# LBK-32: the in-wait deadline extension used to trigger on ANY position delta, so a head
+# that merely ticked (or crept) held the ok-wait — and the beam — open forever. Motion is
+# now positive evidence only when the head advances at least this rate: 0.5 mm/s =
+# 30 mm/min, half the schema-default slowest feed (60 mm/min) and 3x the hard
+# `min_feed_mm_per_min` floor (10 mm/min). A head creeping slower (the live T1 Pro clamps
+# `F0.001` to `FS 1.0` and crawls ~0.35 mm/s) is not making progress and is treated as
+# no-motion, exactly like a parked head.
+MIN_PROGRESS_RATE_MM_S = 0.5
+# The reported position is quantised to 0.001 mm: a move below a few counts is noise, and
+# the measured rate gets a little slack for poll jitter / rounding around the threshold.
+MIN_PROGRESS_DISPLACEMENT_MM = 0.005
+PROGRESS_RATE_TOLERANCE = 0.9
+# LBK-32: hard cap (seconds) on the TOTAL time the in-wait motion evidence can add to an
+# ok-wait. The base wait is bounded by MAX_QUEUED_MOTION_S; this bounds the rest, so a
+# controller that reports endless "motion" cannot hold the wait (and the beam) open
+# forever. A head that really stops still hits the no-motion rule; a dead board hits the
+# base budget or this cap.
+MAX_SYNC_EXTENSION_S = 60.0
+
 _LINE_ENDING = "\n"
 _BANNER_RE = re.compile(r"^Grbl\s+([0-9]+\.[0-9]+[a-z]?)")
 _INFO_RE = re.compile(r"^\[([A-Za-z_]+):(.*)\]\s*$")
@@ -128,6 +147,71 @@ def parse_status(line: str) -> dict[str, Any]:
         else:
             out["fields"][key] = val
     return out
+
+
+def status_position(st: dict[str, Any]) -> tuple[float, ...] | None:
+    """Reported head position (`WPos` or `MPos`) as a float tuple (LBK-32/35).
+
+    Returns None when the report carries no position field at all — motion is then
+    UNKNOWN, not "not moving".
+    """
+    raw = st.get("wpos") or st.get("mpos")
+    if not raw:
+        return None
+    try:
+        return tuple(float(v) for v in raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def status_feed_mm_per_min(st: dict[str, Any]) -> float | None:
+    """Reported `FS` feed rate (mm/min), or None when the report has none."""
+    feed = st.get("feed")
+    if feed is None:
+        return None
+    try:
+        return float(feed)
+    except (TypeError, ValueError):
+        return None
+
+
+def _distance(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    n = min(len(a), len(b))
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(n)))
+
+
+class HeadProgress:
+    """Meaningful-progress tracker for a beam-on head (LBK-32).
+
+    A sample is positive evidence of motion only when the head has advanced at least
+    `min_rate_mm_s` since the last progress anchor (and by more than the report's
+    0.001 mm quantisation). A single tick, an oscillation around a corner, or a crawl
+    below the rate is NOT progress — the caller's no-motion timer keeps running.
+    """
+
+    def __init__(self, min_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S) -> None:
+        self.min_rate_mm_s = float(min_rate_mm_s)
+        self.anchor_pos: tuple[float, ...] | None = None
+        self.anchor_at: float | None = None
+
+    def note(self, pos: tuple[float, ...] | None, now: float) -> bool:
+        """Feed one position sample; True only for meaningful progress."""
+        if pos is None:
+            return False
+        if self.anchor_pos is None or self.anchor_at is None:
+            # first sample is the baseline, not evidence of motion on its own
+            self.anchor_pos, self.anchor_at = pos, now
+            return False
+        dt = now - self.anchor_at
+        if dt <= 0:
+            return False
+        d = _distance(self.anchor_pos, pos)
+        if d < MIN_PROGRESS_DISPLACEMENT_MM:
+            return False
+        if d / dt < self.min_rate_mm_s * PROGRESS_RATE_TOLERANCE:
+            return False
+        self.anchor_pos, self.anchor_at = pos, now
+        return True
 
 
 def classify_line(line: str) -> tuple[str, str]:
@@ -512,6 +596,8 @@ class GrblStreamer:
         sync_margin_s: float = 1.0,
         abort_grace_s: float = 1.5,
         sync_poll_s: float = 0.25,
+        max_sync_extension_s: float = MAX_SYNC_EXTENSION_S,
+        min_progress_mm_s: float = MIN_PROGRESS_RATE_MM_S,
     ):
         self.conn = conn
         self.timeout = timeout
@@ -523,6 +609,9 @@ class GrblStreamer:
         # LBK-27: how often the extended (motion-aware) ok-wait polls `?` to keep the
         # beam-on/no-motion rule alive while it waits for a planner-synced `ok`
         self.sync_poll_s = float(sync_poll_s)
+        # LBK-32: total extension cap + the rate that counts as real head motion
+        self.max_sync_extension_s = max(0.0, float(max_sync_extension_s))
+        self.min_progress_mm_s = float(min_progress_mm_s)
         self.motion: MotionModel | None = (
             MotionModel(
                 rapid_feed_mm_per_min=rapid_feed_mm_per_min,
@@ -561,10 +650,12 @@ class GrblStreamer:
         the only reader of the port for the whole call, so the poll cannot race the `ok`
         reader. Every status sample goes to `status_observer` (the daemon's beam-on /
         no-motion rule): a non-empty return raises `GrblWaitAbort(reason)` immediately
-        instead of waiting out the ok-timeout. While the controller reports the head
-        actually moving (position change between two samples) the deadline is extended,
-        so a legitimate slow job can outlast the queued-motion budget (LBK-28); an abort
-        clamp or a silent/stationary board never extends it.
+        instead of waiting out the ok-timeout. The deadline is extended only on
+        *meaningful* motion evidence (LBK-32: the head advances at least
+        `min_progress_mm_s` since the last progress anchor — a tick or a crawl does not
+        count) and never past `max_sync_extension_s` of total extension, so a slow job is
+        not cut off but a silent, parked or creeping board still times out within the
+        bound. An abort clamp never extends it.
         """
         line = line.strip()
         if not line:
@@ -575,14 +666,17 @@ class GrblStreamer:
         if sync and allow_sync_wait:
             extra = self.motion.remaining(now) + self.sync_margin_s
         self._write((line + self.line_ending).encode("ascii"))
-        deadline = time.monotonic() + self.timeout + extra
+        start = time.monotonic()
+        deadline = start + self.timeout + extra
         reset_gen = self._reset_generation
         messages: list[str] = []
         # Poll `?` only inside an extended (motion-aware) wait and only when the caller
         # gave us an observer: flat waits and safety interventions never poll.
         poll_s = self.sync_poll_s if (status_observer is not None and extra > 0.0) else 0.0
         next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
-        prev_pos: tuple[float, ...] | None = None
+        # LBK-32: hard ceiling on the total wait when motion evidence keeps extending it
+        hard_deadline = deadline + self.max_sync_extension_s if poll_s > 0.0 else deadline
+        tracker = HeadProgress(self.min_progress_mm_s)
         clamped = False
         while time.monotonic() < deadline:
             if self._reset_generation != reset_gen and self._reset_at is not None:
@@ -590,6 +684,7 @@ class GrblStreamer:
                 # only allow a short grace for the reset's own `ok`, then give the caller
                 # a bounded timeout instead of holding the worker to the motion budget
                 deadline = min(deadline, self._reset_at + self.abort_grace_s)
+                hard_deadline = min(hard_deadline, deadline)
                 reset_gen = self._reset_generation
                 clamped = True
                 next_poll = None
@@ -613,12 +708,12 @@ class GrblStreamer:
             if kind == "status":
                 st = parse_status(ln)
                 self.last_status = st
-                pos = tuple(st.get("wpos") or st.get("mpos") or ())
-                if prev_pos is not None and pos != prev_pos and not clamped and poll_s > 0.0:
-                    # positive evidence of motion: the planner is really executing, so a
-                    # legitimate slow move may take longer than the queued-motion budget
-                    deadline = max(deadline, time.monotonic() + self.timeout + self.sync_margin_s)
-                prev_pos = pos
+                now = time.monotonic()
+                if tracker.note(status_position(st), now) and not clamped and poll_s > 0.0:
+                    # meaningful motion: the planner is really executing, so a legitimate
+                    # slow move may outlast the queued-motion budget — capped in total by
+                    # hard_deadline (LBK-32)
+                    deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), hard_deadline)
                 if status_observer is not None:
                     reason = status_observer(st)
                     if reason:

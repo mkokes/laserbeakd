@@ -111,10 +111,15 @@ at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling �
 dead-board detection is bounded on every profile, and a legitimate slow-feed job is not
 timed out by a profile-only budget. While such a wait is in progress the streamer polls
 `?`: if the controller reports the beam on (S > 0) with no motion for ~2 s, the daemon
-intervenes exactly like the watchdog (feed hold → M5 → soft reset, `_homed` cleared);
-and the wait may run past the ceiling only while the controller reports the head actually
-moving, so a slow job is not cut off but a silent or parked board still times out within
-the bound. Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion.
+intervenes exactly like the watchdog (feed hold → M5 → soft reset, `_homed` cleared).
+Motion means *meaningful progress*: the head must advance at least 0.5 mm/s (30 mm/min)
+since the last progress sample — a single 0.001 mm tick or a crawl below that rate (the
+T1 Pro clamps `F0.001` to `FS 1.0` and creeps at ~0.35 mm/s) counts as no-motion and
+trips the rule. The wait may run past the ceiling only while the controller reports such
+progress, and the total extension is itself capped at 60 s, so the worst-case ok-wait is
+`stream_timeout` + 30 s + 1 s margin + 60 s: a slow job is not cut off, but a silent,
+parked, creeping or endlessly "advancing" board still times out within the bound.
+Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion.
 
 ## MCP facade, HTTP API, CLI
 
