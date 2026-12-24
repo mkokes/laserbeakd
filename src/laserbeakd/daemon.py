@@ -486,6 +486,8 @@ class Daemon:
         watchdog_no_motion_s: float = 2.0,
         min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
         in_wait_no_motion_s: float | None = None,
+        idle_wait_timeout_s: float = 10.0,
+        idle_poll_interval_s: float = 0.05,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
@@ -509,6 +511,8 @@ class Daemon:
         # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
         # relative to the awaited motion's commanded feed when that is known.
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
+        self.idle_wait_timeout_s = float(idle_wait_timeout_s)
+        self.idle_poll_interval_s = float(idle_poll_interval_s)
         # LBK-40: last status sample's motion evidence (rate / required rate), attached to
         # the intervention audit record when the beam-on/no-motion rule trips.
         self._last_motion_sample: dict[str, Any] | None = None
@@ -1351,6 +1355,39 @@ class Daemon:
         self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
         return {"job_id": job_id, "lines": lines, "laser_on": False}
 
+    def _wait_for_machine_idle(self, timeout_s: float) -> dict[str, Any]:
+        """LBK-22: gate `send` on machine-status Idle with a bounded poll."""
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        last_state: str | None = None
+        while True:
+            with self._serial_lock:
+                streamer = self._streamer
+                if streamer is None or self._serial_lost:
+                    raise RpcError(ERR_STATE, "no serial port attached")
+                try:
+                    st = streamer.request_status()
+                    self._last_machine_status = st
+                except OSError as e:
+                    self._mark_serial_lost(str(e))
+                    raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
+                except (GrblTimeout, GrblDeviceError) as e:
+                    last_state = last_state or f"poll_error: {e}"
+                    st = None
+            if st is not None:
+                state = str(st.get("state") or "")
+                last_state = state
+                if state == "Idle":
+                    return st
+                if state.startswith("Alarm"):
+                    raise RpcError(ERR_STATE, f"machine is in '{state}' state; cannot send")
+            if time.monotonic() >= deadline:
+                raise RpcError(
+                    ERR_STATE,
+                    f"machine did not become Idle within {timeout_s:.1f}s "
+                    f"(last state: {last_state!r})",
+                )
+            time.sleep(min(self.idle_poll_interval_s, max(0.0, deadline - time.monotonic())))
+
     def rpc_send(self, session: Session, params: dict) -> dict:
         job_id = params.get("job_id")
         token = params.get("token")
@@ -1386,6 +1423,11 @@ class Daemon:
         lock = self._slot_lock(machine_id)
         if not lock.acquire(blocking=False):
             raise RpcError(ERR_BUSY, f"machine '{machine_id}' already has a running job")
+        try:
+            self._wait_for_machine_idle(self.idle_wait_timeout_s)
+        except Exception:
+            lock.release()
+            raise
         try:
             folder = self._job_folder or open_job(self.roots, job_id)
             lines = self._read_gcode(folder.gcode_path)

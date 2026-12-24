@@ -189,6 +189,15 @@ def parse_status(line: str) -> dict[str, Any]:
             out["spindle"] = float(sp)
         else:
             out["fields"][key] = val
+    if out["wpos"] is None and out["mpos"] is not None and "WCO" in out["fields"]:
+        try:
+            wco = [float(x) for x in str(out["fields"]["WCO"]).split(",")]
+            if len(wco) >= len(out["mpos"]):
+                out["wpos"] = [
+                    round(m - w, 6) for m, w in zip(out["mpos"], wco, strict=False)
+                ]
+        except ValueError:
+            pass
     return out
 
 
@@ -827,6 +836,7 @@ class GrblStreamer:
         self.timeout = timeout
         self.line_ending = line_ending
         self.last_status: dict[str, Any] | None = None
+        self._last_wco: list[float] | None = None
         self.messages: list[str] = []
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
@@ -1110,6 +1120,17 @@ class GrblStreamer:
                     self.malformed_status += 1
                     continue
                 self._malformed_run = 0
+                if "WCO" in st["fields"]:
+                    try:
+                        self._last_wco = [float(x) for x in str(st["fields"]["WCO"]).split(",")]
+                    except ValueError:
+                        pass
+                if st["wpos"] is None and st["mpos"] is not None and self._last_wco is not None:
+                    if len(self._last_wco) >= len(st["mpos"]):
+                        st["wpos"] = [
+                            round(m - w, 6)
+                            for m, w in zip(st["mpos"], self._last_wco, strict=False)
+                        ]
                 self.last_status = st
                 return st
         raise GrblTimeout(f"no status report within {self.timeout}s")
