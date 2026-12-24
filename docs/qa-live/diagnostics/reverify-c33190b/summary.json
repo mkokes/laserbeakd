@@ -1,0 +1,32 @@
+{
+  "port": "COM9",
+  "jobs": {
+    "burn_a": {
+      "job_id": "20261223-213911-lbk9-square-10mm",
+      "duration_s": 10.288,
+      "lines_ok": 13
+    },
+    "burn_b": {
+      "job_id": "20261223-213930-lbk9-slow-s80-f30",
+      "duration_s": 33.964,
+      "lines_ok": 13
+    },
+    "burn_c": {
+      "job_id": "20261223-214011-lbk9-mixed-feed",
+      "duration_s": 14.8,
+      "lines_ok": 12
+    },
+    "burn_d": {
+      "job_id": "20261223-214034-lbk9-raster-dither",
+      "duration_s": 18.714,
+      "lines_ok": 72
+    },
+    "abort": {
+      "job_id": "20261223-214101-lbk9-abort-240seg",
+      "lines_ok": 61,
+      "aborted_at": 61
+    }
+  },
+  "audit_count": 202,
+  "raw_status": "<Idle|MPos:23.795,32.496,0.000|FS:0,0|Ov:100,100,100>"
+}

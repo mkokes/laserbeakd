@@ -1,0 +1,6 @@
+{
+  "port": "COM9",
+  "raw_status": "<Idle|MPos:23.795,32.496,0.000|FS:0,0|Ov:100,100,100>",
+  "idle": true,
+  "fs_zero": true
+}

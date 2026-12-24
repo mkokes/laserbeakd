@@ -1,0 +1,28 @@
+# job 20261223-213930-lbk9-slow-s80-f30 machine hanboost-t1-pro lines 13
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S80
+ok
+> G0 X25.500 Y29.500
+ok
+> G1 F30
+ok
+> G1 X29.500 Y29.500
+ok
+> G1 X29.500 Y25.500
+ok
+> G1 X25.500 Y25.500
+ok
+> G1 X25.500 Y29.500
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+# done lines_ok=13 lines_total=13 errors=0 duration_s=33.96 end_state=Idle
