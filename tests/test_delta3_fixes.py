@@ -938,8 +938,10 @@ def test_probe_refuses_an_alias_of_the_attached_port(tmp_path):
     assert b"\x18" not in _written(h)[before:]
     assert d._homed is True
 
-    # a POSIX symlink alias resolves to the attached port too (skip the symlink part where
-    # symlinks are unavailable, e.g. unprivileged Windows)
+    # a POSIX symlink alias resolves to the attached port too (POSIX-only: Windows
+    # COM ports are not filesystem symlinks, even when Developer Mode allows os.symlink)
+    if os.name != "posix":
+        return
     real = tmp_path / "ttyUSB0"
     real.touch()
     alias = tmp_path / "by-id-usb-X"
