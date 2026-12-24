@@ -156,6 +156,12 @@ class ProbeResult:
         return d
 
 
+def is_paused_state(state: Any) -> bool:
+    """True when GRBL reports a feed Hold or Door safety pause (head stopped)."""
+    s = str(state or "")
+    return s.startswith("Hold") or s.startswith("Door")
+
+
 def parse_status(line: str) -> dict[str, Any]:
     """Parse `<Idle|WPos:1.000,2.000,0.000|FS:0,0|Pn:XYZ>` into a dict."""
     s = line.strip()
@@ -1049,7 +1055,7 @@ class GrblStreamer:
                     self._malformed_run = 0
                     self.last_status = st
                     now = time.monotonic()
-                    hold = str(st.get("state", "")).startswith("Hold")
+                    hold = is_paused_state(st.get("state"))
                     expected = self.expected_rate_mm_s(now, hold=hold)
                     # LBK-40 / LBK-46: judge progress against the segment executing at `now`
                     if status_shows_motion(

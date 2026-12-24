@@ -193,8 +193,10 @@ detection (a board that goes silent with beam off or no status reports) from a f
 `stream_timeout + min(backlog, max_queued_s) + 1 s` (28 s on the T1 Pro's 22 s budget, up
 to 36 s at the 30 s ceiling); with the beam on and status still reported (parked head),
 the in-wait rule still trips at 5 s.
-During a controller feed `Hold` (`Hold:0`/`Hold:1`), the streamer pauses the wall-time FIFO
-drain so an operator-initiated hold does not advance the yardstick past the held segment.
+During a controller feed `Hold` (`Hold:0`/`Hold:1`) or `Door` safety pause, the streamer pauses
+the wall-time FIFO drain so an operator-initiated pause does not advance the yardstick past the
+held segment. A beam-on `Hold` or `Door` pause longer than the no-motion threshold still trips
+the watchdog (fail-closed).
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.

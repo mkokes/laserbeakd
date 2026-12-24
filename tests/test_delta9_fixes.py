@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from test_delta2_fixes import SQUARE_13, Harness
 
@@ -148,3 +150,109 @@ def test_parse_status_and_get_status_resolve_wpos_from_mpos_and_wco(tmp_path):
     gs2 = h.daemon.handle(s, "get_status", {})
     assert gs2["mpos"] == [20.0, 30.0, 0.0]
     assert gs2["wpos"] == [15.0, 20.0, 0.0]
+
+
+# --------------------------------------------------------------------------- #
+# LBK-50: delta-8 follow-ups (D8-1..D8-5, D8-7, D8-9)
+# --------------------------------------------------------------------------- #
+
+
+class _BetweenLinePollOsErrorFake(FakeGrblSerial):
+    """Raises OSError when `?` is polled after at least 2 G-code lines have run."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._g_lines = 0
+
+    def write(self, data: bytes) -> int:
+        if b"?" in data and self._g_lines >= 2:
+            raise OSError("simulated USB disconnect on status poll")
+        return super().write(data)
+
+    def _process(self, line: str) -> None:
+        if line.strip().upper().startswith(("G0", "G1", "M3", "M5")):
+            self._g_lines += 1
+        super()._process(line)
+
+
+def test_between_line_watchdog_poll_oserror_ends_as_error_with_serial_lost(tmp_path):
+    """D8-3: OSError in between-line _watchdog_poll settles job as Error + serial_lost."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_BetweenLinePollOsErrorFake,
+        watchdog_interval=0.0,
+    )
+    d, _s, job = h.start_stream(gcode=SQUARE_13)
+    assert d.wait_for_job(timeout=5.0)
+    res = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert res["end_state"] == "Error"
+    assert res["state"] == "error"
+    audit_path = h.roots.logs_dir / "audit.jsonl"
+    audits = [
+        json.loads(ln)
+        for ln in audit_path.read_text(encoding="utf-8").splitlines()
+        if ln.strip()
+    ]
+    lost = [a for a in audits if a.get("action") == "serial_lost"]
+    assert len(lost) == 1
+    assert "simulated USB disconnect" in lost[0]["args"]["error"]
+
+
+class _PauseDuringWaitFake(FakeGrblSerial):
+    """Reports `pause_state` (Hold:0 or Door:0) for `pause_polls` `?` polls, then `Run`."""
+
+    def __init__(self, *, pause_state: str = "Hold:0", pause_polls: int = 3, **kw):
+        super().__init__(**kw)
+        self.pause_state = pause_state
+        self._pause_remaining = pause_polls
+        self._x = 0.0
+        self.saw_pause = False
+
+    def _status_line(self) -> str:
+        in_motion = self._spindle_on or self._planner_s > 0 or self._pending_ok_at is not None
+        if in_motion and self._pause_remaining > 0:
+            self._pause_remaining -= 1
+            self.saw_pause = True
+            return f"<{self.pause_state}|WPos:{self._x:.3f},0.000,0.000|FS:0,150|Pn:XYZ>"
+        if in_motion:
+            self._x += 2.0
+            return f"<Run|WPos:{self._x:.3f},0.000,0.000|FS:300,150|Pn:XYZ>"
+        return super()._status_line()
+
+
+@pytest.mark.parametrize("pause_state", ["Hold:0", "Door:0"])
+def test_job_level_hold_and_door_pause_pauses_fifo_drain_and_resumes(tmp_path, pause_state):
+    """D8-2 + D8-5: job-level Hold/Door pause does not advance yardstick or false-trip."""
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F60\n"
+        "G1 X1.500 Y1.000\n"
+        "G1 F600\n"
+        "G1 X11.000 Y1.000\n"
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=_PauseDuringWaitFake,
+        fake_kwargs={"pause_state": pause_state, "pause_polls": 2, "laser_sync": True},
+        stream_timeout=2.0,
+        watchdog_interval=0.05,
+        in_wait_no_motion_s=3.0,
+    )
+    d, _s, job = h.start_stream(gcode=gcode)
+    assert d.wait_for_job(timeout=5.0)
+    assert h.fakes[0].saw_pause
+    res = json.loads(job.result_path.read_text(encoding="utf-8"))
+    assert res["end_state"] == "Idle"
+    assert res["state"] == "done"
+    # Verify MotionModel's expected_rate_mm_s pauses on Door just like Hold
+    from laserbeakd.transport import is_paused_state
+
+    assert is_paused_state("Hold:0")
+    assert is_paused_state("Door:1")
+    assert not is_paused_state("Run")
+

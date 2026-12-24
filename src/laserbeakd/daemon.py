@@ -38,6 +38,7 @@ from laserbeakd.transport import (
     HeadProgress,
     MotionModel,
     evaluate_status_motion,
+    is_paused_state,
     probe,
     status_feed_mm_per_min,
     status_position,
@@ -268,8 +269,9 @@ def _normalize_port(port: str) -> str:
     dereferences POSIX aliases (`/dev/serial/by-id/...` → the real tty) with `realpath`.
     """
     s = str(port).strip()
+    low = s.lower()
     for prefix in ("\\\\.\\", "//./", "\\\\?\\", "//?/", "\\.\\"):
-        if s.startswith(prefix):
+        if low.startswith(prefix):
             s = s[len(prefix) :]
             break
     if s.startswith("/"):
@@ -1655,7 +1657,7 @@ class Daemon:
             state,
             now,
             expected_rate_mm_s=streamer.expected_rate_mm_s(
-                now, hold=str(st.get("state", "")).startswith("Hold")
+                now, hold=is_paused_state(st.get("state"))
             ),
         )
         return reason
@@ -1681,7 +1683,9 @@ class Daemon:
                 wd_state,
                 now,
                 no_motion_s=self.in_wait_no_motion_s,
-                expected_rate_mm_s=streamer.expected_rate_mm_s(now),
+                expected_rate_mm_s=streamer.expected_rate_mm_s(
+                    now, hold=is_paused_state(st.get("state"))
+                ),
             )
             return reason
 
