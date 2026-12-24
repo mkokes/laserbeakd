@@ -941,15 +941,16 @@ def test_probe_refuses_an_alias_of_the_attached_port(tmp_path):
     # a POSIX symlink alias resolves to the attached port too (skip the symlink part where
     # symlinks are unavailable, e.g. unprivileged Windows)
     real = tmp_path / "ttyUSB0"
+    real.touch()
     alias = tmp_path / "by-id-usb-X"
     try:
         os.symlink(real, alias)
     except (OSError, NotImplementedError):
         return
     d.detach()
-    d.handle(s, "attach", {"port": "/dev/ttyUSB0"})
+    d.handle(s, "attach", {"port": str(real)})
     with pytest.raises(RpcError) as exc:
-        d.handle(reader, "probe", {"port": "/dev/serial/by-id/usb-X", "settle": 0.01})
+        d.handle(reader, "probe", {"port": str(alias), "settle": 0.01})
     assert exc.value.code == -32003
 
 

@@ -1692,6 +1692,13 @@ class Daemon:
                             self._trigger_watchdog(reason)
                             end_state = "Watchdog"
                             break
+                        if self._serial_lost:
+                            msg = f"serial error: {self._serial_lost_error}"
+                            errors.append(msg)
+                            job.errors = errors
+                            ev.write(f"< {msg}\n")
+                            end_state = "Error"
+                            break
                     # per-line safety gate: envelope clamp, S/F caps, homed-before-move
                     violation = validate_stream_line(line, profile, self._homed)
                     if violation is not None:
