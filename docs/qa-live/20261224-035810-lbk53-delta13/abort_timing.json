@@ -1,0 +1,86 @@
+{
+  "abort_duration_s": 0.0518,
+  "next_get_status_ms": 519.18,
+  "next_get_status_s": 0.5192,
+  "stalled_1_25s": false,
+  "pass": true,
+  "send_error": [
+    {
+      "code": -32004,
+      "message": "abort requested while waiting for machine Idle"
+    }
+  ],
+  "post_abort_status": {
+    "state": "armed",
+    "machine_id": "hanboost-t1-pro",
+    "port": "COM9",
+    "attached": true,
+    "link": "attached",
+    "serial_lost": false,
+    "serial_error": null,
+    "homed": false,
+    "machine_status": {
+      "state": "Alarm",
+      "wpos": [
+        11.513,
+        11.513,
+        0.0
+      ],
+      "wpos_source": "fallback",
+      "mpos": [
+        11.513,
+        11.513,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "wpos": [
+      11.513,
+      11.513,
+      0.0
+    ],
+    "wpos_source": "fallback",
+    "mpos": [
+      11.513,
+      11.513,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "job_id": "20261224-035838-lbk53-abort-midframewait",
+    "lines_done": 0,
+    "lines_total": 13,
+    "percent": 0.0,
+    "job_state": "armed",
+    "current_job": {
+      "job_id": "20261224-035838-lbk53-abort-midframewait",
+      "state": "armed",
+      "lines_done": 0,
+      "lines_total": 13,
+      "percent": 0.0,
+      "errors": [],
+      "end_state": ""
+    },
+    "last_job": {
+      "job_id": "20261224-035819-lbk53-burn1",
+      "state": "done",
+      "end_state": "Idle",
+      "lines_ok": 13,
+      "lines_total": 13,
+      "errors": [],
+      "duration_s": 10.293
+    },
+    "machine_status_stale": false,
+    "motion_evidence": "position",
+    "session_id": "22b5c4396d70",
+    "session_level": "machine"
+  }
+}

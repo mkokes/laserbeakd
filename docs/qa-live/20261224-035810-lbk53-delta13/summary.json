@@ -1,0 +1,266 @@
+{
+  "timestamp": "20261224-035810",
+  "commit": "e612f19",
+  "branch": "fix/followups-51-53",
+  "results": {
+    "step0_seed_migration": {
+      "pass": true,
+      "seed1_rc": 0,
+      "seed1_stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+      "seed2_rc": 0,
+      "seed2_stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+      "before_seed1": {
+        "mtime": 1798106128.9707394,
+        "size": 1044,
+        "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+      },
+      "after_seed1": {
+        "mtime": 1798106128.9707394,
+        "size": 1044,
+        "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+      },
+      "after_seed2": {
+        "mtime": 1798106128.9707394,
+        "size": 1044,
+        "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+      },
+      "mtime_unchanged": true,
+      "content_unchanged": true
+    },
+    "step1_daemon": {
+      "popen_pid": 8000,
+      "info": {
+        "host": "127.0.0.1",
+        "port": 50524,
+        "pid": 25988,
+        "admin_port": 50523
+      },
+      "started_line": {
+        "host": "127.0.0.1",
+        "port": 60106,
+        "pid": 38664,
+        "admin_port": 60105
+      },
+      "stdout": "daemon-live.stdout.log",
+      "stderr": "daemon-live.stderr.log",
+      "startup_line": "{\"host\": \"127.0.0.1\", \"port\": 60106, \"pid\": 38664, \"admin_port\": 60105}\n{\"host\": \"127.0.0.1\", \"port\": 50524, \"pid\": 25988, \"admin_port\": 50523}",
+      "stderr_bytes": 0
+    },
+    "step1_grant": {
+      "rc": 0,
+      "stdout": {
+        "level": "machine",
+        "session_id": "22b5c4396d70"
+      },
+      "stderr": ""
+    },
+    "step2_probe": {
+      "pass": true,
+      "elapsed_s": 2.351,
+      "banner": "Grbl 1.1h",
+      "banner_source": "soft_reset",
+      "version": "1.1h.20261006:",
+      "producer": "THMG LS WIFI V1.1",
+      "options": "VPH,63,512",
+      "info": {
+        "MSG": "Mode=AP:SSDI=hanboost_49374:IP=192.168.4.1:MAC=20-E7-C8-18-DE-C1",
+        "PRODUCER": "THMG LS WIFI V1.1",
+        "VER": "1.1h.20261006:",
+        "OPT": "VPH,63,512"
+      },
+      "has_ver": true,
+      "has_producer": true,
+      "has_opt": true,
+      "settings_count": 53
+    },
+    "step3_timing": {
+      "first_poll_after_attach_ms": 46.0,
+      "second_poll_ms": 7.9,
+      "overhead_for_ghash_resolution_ms": 38.1,
+      "timeout_occurred": false,
+      "poll1_status": {
+        "wpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "wpos_source": "offsets",
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "machine_status": {
+          "state": "Idle",
+          "wpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "wpos_source": "offsets",
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {
+            "Ov": "100,100,100"
+          }
+        }
+      },
+      "pass": true
+    },
+    "step4_wpos_resolution": {
+      "pass": true,
+      "attach_elapsed_s": 1.616,
+      "home_elapsed_s": 1.774,
+      "state": "Idle",
+      "top_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "top_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "wpos_source": "offsets",
+      "machine_status_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_status_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_status_wpos_source": "offsets",
+      "wpos_non_null": true,
+      "wpos_source_present": true
+    },
+    "step5_smoke_burn": {
+      "pass": true,
+      "job_id": "20261224-035819-lbk53-burn1",
+      "state": "done",
+      "lines_ok": 13,
+      "lines_total": 13,
+      "end_state": "Idle",
+      "duration_s": 10.293,
+      "baseline_duration_s": 10.293,
+      "delta_duration_s": 0.0,
+      "send_idle_wait_block_s": 5.881,
+      "regression_absent": true
+    },
+    "step6_abort_responsiveness": {
+      "abort_duration_s": 0.0518,
+      "next_get_status_ms": 519.18,
+      "next_get_status_s": 0.5192,
+      "stalled_1_25s": false,
+      "pass": true,
+      "send_error": [
+        {
+          "code": -32004,
+          "message": "abort requested while waiting for machine Idle"
+        }
+      ],
+      "post_abort_status": {
+        "state": "armed",
+        "machine_id": "hanboost-t1-pro",
+        "port": "COM9",
+        "attached": true,
+        "link": "attached",
+        "serial_lost": false,
+        "serial_error": null,
+        "homed": false,
+        "machine_status": {
+          "state": "Alarm",
+          "wpos": [
+            11.513,
+            11.513,
+            0.0
+          ],
+          "wpos_source": "fallback",
+          "mpos": [
+            11.513,
+            11.513,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {}
+        },
+        "wpos": [
+          11.513,
+          11.513,
+          0.0
+        ],
+        "wpos_source": "fallback",
+        "mpos": [
+          11.513,
+          11.513,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          0.0
+        ],
+        "job_id": "20261224-035838-lbk53-abort-midframewait",
+        "lines_done": 0,
+        "lines_total": 13,
+        "percent": 0.0,
+        "job_state": "armed",
+        "current_job": {
+          "job_id": "20261224-035838-lbk53-abort-midframewait",
+          "state": "armed",
+          "lines_done": 0,
+          "lines_total": 13,
+          "percent": 0.0,
+          "errors": [],
+          "end_state": ""
+        },
+        "last_job": {
+          "job_id": "20261224-035819-lbk53-burn1",
+          "state": "done",
+          "end_state": "Idle",
+          "lines_ok": 13,
+          "lines_total": 13,
+          "errors": [],
+          "duration_s": 10.293
+        },
+        "machine_status_stale": false,
+        "motion_evidence": "position",
+        "session_id": "22b5c4396d70",
+        "session_level": "machine"
+      }
+    },
+    "step7_detach_attach_cycle": {
+      "pass": true,
+      "reattach_ok": true,
+      "job2_state": "done",
+      "job2_lines_ok": 13,
+      "job2_duration_s": 10.29
+    },
+    "step8_shutdown_and_audit": {
+      "pass": true,
+      "shutdown_elapsed_s": 0.002,
+      "process_exit_s": 0.778,
+      "json_removed_s": 0.0,
+      "audit_ok": true,
+      "audit_records": 337,
+      "final_raw_status": "<Idle|MPos:0.000,0.000,0.000|FS:0,0>"
+    }
+  },
+  "overall_pass": true
+}

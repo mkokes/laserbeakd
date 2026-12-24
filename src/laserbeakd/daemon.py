@@ -489,6 +489,49 @@ def queued_motion_budget_s(profile: MachineProfile, lines: Iterable[str] | None 
     return min(MAX_QUEUED_MOTION_S, budget)
 
 
+DEFAULT_IDLE_WAIT_TIMEOUT_S = 10.0
+MAX_IDLE_WAIT_TIMEOUT_S = 120.0
+
+
+def frame_idle_wait_bound_s(
+    profile: MachineProfile,
+    result: dict | None = None,
+    *,
+    floor_s: float = DEFAULT_IDLE_WAIT_TIMEOUT_S,
+    cap_s: float = MAX_IDLE_WAIT_TIMEOUT_S,
+) -> float:
+    """D9-9: derive `send`'s Idle-wait bound from the job's frame G0 travel at rapid feed."""
+    wa = profile.work_area
+    raw_bbox = (result or {}).get("bbox")
+    bbox = raw_bbox if isinstance(raw_bbox, dict) else {}
+
+    def _coord(key: str, default: float) -> float:
+        val = bbox.get(key)
+        if val is None or isinstance(val, bool):
+            return float(default)
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return float(default)
+        return f if math.isfinite(f) else float(default)
+
+    x0 = _coord("x_min", wa.margin_mm)
+    y0 = _coord("y_min", wa.margin_mm)
+    x1 = _coord("x_max", wa.x - wa.margin_mm)
+    y1 = _coord("y_max", wa.y - wa.margin_mm)
+    path_mm = 2.0 * math.hypot(x0, y0) + 2.0 * (abs(x1 - x0) + abs(y1 - y0))
+    gs = profile.grbl_settings or {}
+    rates = [
+        float(gs[k])
+        for k in ("110", "111")
+        if k in gs and isinstance(gs[k], (int, float)) and float(gs[k]) > 0
+    ]
+    rapid_mm_per_min = min(rates) if rates else float(profile.feed_max_mm_per_min)
+    rapid_mm_per_min = max(1.0, rapid_mm_per_min)
+    travel_s = path_mm * 60.0 / rapid_mm_per_min
+    return min(float(cap_s), max(float(floor_s), travel_s))
+
+
 class Daemon:
     def __init__(
         self,
@@ -505,7 +548,7 @@ class Daemon:
         watchdog_no_motion_s: float = 2.0,
         min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
         in_wait_no_motion_s: float | None = None,
-        idle_wait_timeout_s: float = 10.0,
+        idle_wait_timeout_s: float | None = None,
         idle_poll_interval_s: float = 0.05,
     ):
         self.roots = roots.ensure()
@@ -530,7 +573,12 @@ class Daemon:
         # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
         # relative to the awaited motion's commanded feed when that is known.
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
-        self.idle_wait_timeout_s = float(idle_wait_timeout_s)
+        self._idle_wait_explicit = idle_wait_timeout_s is not None
+        self.idle_wait_timeout_s = (
+            DEFAULT_IDLE_WAIT_TIMEOUT_S
+            if idle_wait_timeout_s is None
+            else float(idle_wait_timeout_s)
+        )
         self.idle_poll_interval_s = float(idle_poll_interval_s)
         # LBK-40: last status sample's motion evidence (rate / required rate), attached to
         # the intervention audit record when the beam-on/no-motion rule trips.
@@ -544,6 +592,7 @@ class Daemon:
         self._aborted = False
         self._abort_generation = 0
         self._attach_generation = 0
+        self._idle_wait_active = False
         self._homed = False
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
@@ -808,6 +857,11 @@ class Daemon:
             "homed": self._homed,
             "machine_status": self._last_machine_status if not self._serial_lost else None,
             "wpos": (self._last_machine_status or {}).get("wpos") if not self._serial_lost else None,
+            "wpos_source": (
+                (self._last_machine_status or {}).get("wpos_source")
+                if not self._serial_lost
+                else None
+            ),
             "mpos": (self._last_machine_status or {}).get("mpos") if not self._serial_lost else None,
             "fs": (self._last_machine_status or {}).get("fs") if not self._serial_lost else None,
             "job_id": job.job_id if job else None,
@@ -856,6 +910,7 @@ class Daemon:
                         "homed": self._homed,
                         "machine_status": None,
                         "wpos": None,
+                        "wpos_source": None,
                         "mpos": None,
                         "fs": None,
                         "machine_status_stale": True,
@@ -865,6 +920,7 @@ class Daemon:
             else:
                 out["machine_status"] = self._last_machine_status
                 out["wpos"] = (self._last_machine_status or {}).get("wpos")
+                out["wpos_source"] = (self._last_machine_status or {}).get("wpos_source")
                 out["mpos"] = (self._last_machine_status or {}).get("mpos")
                 out["fs"] = (self._last_machine_status or {}).get("fs")
                 out["machine_status_stale"] = not polled
@@ -1421,7 +1477,9 @@ class Daemon:
                     self._last_machine_status = st
                 except OSError as e:
                     self._mark_serial_lost(str(e))
-                    raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
+                    raise _IdleGateRefusal(
+                        ERR_DEVICE, f"serial error: {e}", "denied:serial_lost"
+                    ) from e
                 except (GrblTimeout, GrblDeviceError) as e:
                     last_state = last_state or f"poll_error: {e}"
                     st = None
@@ -1489,12 +1547,25 @@ class Daemon:
             abort_gen = self._abort_generation
             reset_gen = streamer.reset_generation
             attach_gen = self._attach_generation
-            self._wait_for_machine_idle(
-                self.idle_wait_timeout_s,
-                abort_gen=abort_gen,
-                reset_gen=reset_gen,
-                attach_gen=attach_gen,
+            wait_timeout_s = (
+                self.idle_wait_timeout_s
+                if self._idle_wait_explicit
+                else frame_idle_wait_bound_s(
+                    profile,
+                    folder_check.read_result(),
+                    floor_s=self.idle_wait_timeout_s,
+                )
             )
+            self._idle_wait_active = True
+            try:
+                self._wait_for_machine_idle(
+                    wait_timeout_s,
+                    abort_gen=abort_gen,
+                    reset_gen=reset_gen,
+                    attach_gen=attach_gen,
+                )
+            finally:
+                self._idle_wait_active = False
             if (
                 self._abort_generation != abort_gen
                 or (self._streamer is not None and self._streamer.reset_generation != reset_gen)
@@ -1513,6 +1584,12 @@ class Daemon:
                     ERR_STATE,
                     "serial port detached before stream start",
                     "denied:detached",
+                )
+            if self._streamer.stream_desynced and not self._streamer.try_restore_sync():
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial stream desynchronised after offset query timeout; re-attach the port",
+                    "denied:desync",
                 )
             if not self.tokens.consume(token, "send", token_scope):
                 self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
@@ -2082,6 +2159,11 @@ class Daemon:
         scope = self._normalize_delta_scope({"machine_id": machine_id, "delta": delta})
         if scope["machine_id"] != self.store.get_active_machine_id():
             raise RpcError(ERR_STATE, "set_profile only applies to the active machine")
+        if self.is_job_running() or self._idle_wait_active:
+            self.audit(session.actor, "set_profile", scope, "denied:busy", token)
+            raise RpcError(
+                ERR_BUSY, "cannot change profile while a send is waiting for Idle or streaming"
+            )
         if not self.tokens.consume(token, "set_profile", scope):
             self.audit(session.actor, "set_profile", scope, "denied:token", token)
             raise RpcError(ERR_PERMISSION, "missing or invalid single-use grant for this exact delta")

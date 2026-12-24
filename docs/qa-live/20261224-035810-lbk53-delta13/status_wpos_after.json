@@ -1,0 +1,73 @@
+{
+  "state": "idle",
+  "machine_id": "hanboost-t1-pro",
+  "port": "COM9",
+  "attached": true,
+  "link": "attached",
+  "serial_lost": false,
+  "serial_error": null,
+  "homed": true,
+  "machine_status": {
+    "state": "Idle",
+    "wpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wpos_source": "status",
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "feed": 0.0,
+    "spindle": 0.0,
+    "fields": {}
+  },
+  "wpos": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "wpos_source": "status",
+  "mpos": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "fs": [
+    0.0,
+    0.0
+  ],
+  "job_id": "20261224-035819-lbk53-burn1",
+  "lines_done": 13,
+  "lines_total": 13,
+  "percent": 100.0,
+  "job_state": "done",
+  "current_job": {
+    "job_id": "20261224-035819-lbk53-burn1",
+    "state": "done",
+    "lines_done": 13,
+    "lines_total": 13,
+    "percent": 100.0,
+    "errors": [],
+    "end_state": "Idle"
+  },
+  "last_job": {
+    "job_id": "20261224-035819-lbk53-burn1",
+    "state": "done",
+    "end_state": "Idle",
+    "lines_ok": 13,
+    "lines_total": 13,
+    "errors": [],
+    "duration_s": 10.293
+  },
+  "machine_status_stale": false,
+  "motion_evidence": "position",
+  "session_id": "22b5c4396d70",
+  "session_level": "machine"
+}

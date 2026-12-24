@@ -173,6 +173,7 @@ def parse_status(line: str) -> dict[str, Any]:
     out: dict[str, Any] = {
         "state": parts[0] if parts else "",
         "wpos": None,
+        "wpos_source": None,
         "mpos": None,
         "fs": None,
         "feed": None,
@@ -186,6 +187,7 @@ def parse_status(line: str) -> dict[str, Any]:
         key, val = part.split(":", 1)
         if key == "WPos":
             out["wpos"] = [float(x) for x in val.split(",")]
+            out["wpos_source"] = "status"
         elif key == "MPos":
             out["mpos"] = [float(x) for x in val.split(",")]
         elif key == "FS":
@@ -202,6 +204,7 @@ def parse_status(line: str) -> dict[str, Any]:
                 out["wpos"] = [
                     round(m - w, 6) for m, w in zip(out["mpos"], wco, strict=False)
                 ]
+                out["wpos_source"] = "status"
         except ValueError:
             pass
     return out
@@ -545,20 +548,20 @@ def probe(
         while _read_line(conn):
             pass
 
-        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before VER/OPT lines)
+        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before informative info lines)
         write_line("$I")
         info_lines: list[str] = []
 
-        def _has_ver_or_opt() -> bool:
+        def _has_informative_info() -> bool:
             for x in info_lines:
                 m = _INFO_RE.match(x.strip())
-                if m and m.group(1).upper() in ("VER", "OPT"):
+                if m and m.group(1).upper() in ("VER", "OPT", "PRODUCER"):
                     return True
             return False
 
         found, line = _read_until(
             conn,
-            lambda ln: ln.strip() == "ok" and _has_ver_or_opt(),
+            lambda ln: ln.strip() == "ok" and _has_informative_info(),
             timeout,
             sink=info_lines,
         )
@@ -844,13 +847,17 @@ class GrblStreamer:
         sync_poll_s: float = 0.25,
         max_sync_extension_s: float = MAX_SYNC_EXTENSION_S,
         min_progress_mm_s: float = MIN_PROGRESS_RATE_MM_S,
+        offset_query_timeout_s: float = 1.0,
     ):
         self.conn = conn
         self.timeout = timeout
+        self.offset_query_timeout_s = max(0.05, float(offset_query_timeout_s))
         self.line_ending = line_ending
         self.last_status: dict[str, Any] | None = None
         self._last_wco: list[float] | None = None
+        self._last_wco_source: str | None = None
         self._wco_queried: bool = False
+        self._stream_desynced: bool = False
         self.messages: list[str] = []
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
@@ -885,6 +892,82 @@ class GrblStreamer:
     def reset_generation(self) -> int:
         """Monotonic counter incremented on every abort / signal soft reset."""
         return self._reset_generation
+
+    @property
+    def stream_desynced(self) -> bool:
+        """True when an offset query timed out without a late ack being drained."""
+        return self._stream_desynced
+
+    def _rx_bytes_waiting(self) -> int | None:
+        waiting = getattr(self.conn, "in_waiting", None)
+        if waiting is None:
+            return None
+        try:
+            return int(waiting)
+        except (TypeError, ValueError):
+            return None
+
+    def _drain_stale_rx(self) -> bool:
+        """Drain any already-buffered lines before writing a new command.
+
+        Returns True if a stale ack (`ok`/`error`/`alarm`) was drained.
+        """
+        saw_ack = False
+        while True:
+            if self._rx_bytes_waiting() == 0:
+                break
+            ln = self._read_line()
+            if not ln:
+                break
+            kind, _ = classify_line(ln)
+            if kind in ("ok", "error", "alarm"):
+                saw_ack = True
+                self._stream_desynced = False
+            elif kind == "status":
+                try:
+                    st = parse_status(ln)
+                except (TypeError, ValueError):
+                    continue
+                self._apply_wco(st, query_if_missing=False)
+                self.last_status = st
+        return saw_ack
+
+    def _resync_after_timeout(self, wait_s: float) -> bool:
+        """Wait briefly for a late `ok`/`error`/`alarm` after a query timeout and drain."""
+        deadline = time.monotonic() + max(0.0, wait_s)
+        saw_ack = self._drain_stale_rx()
+        while not saw_ack and time.monotonic() < deadline:
+            if self._rx_bytes_waiting() == 0:
+                time.sleep(0.005)
+                continue
+            ln = self._read_line()
+            if not ln:
+                time.sleep(0.005)
+                continue
+            kind, _ = classify_line(ln)
+            if kind in ("ok", "error", "alarm"):
+                saw_ack = True
+                break
+            if kind == "status":
+                try:
+                    st = parse_status(ln)
+                except (TypeError, ValueError):
+                    continue
+                self._apply_wco(st, query_if_missing=False)
+                self.last_status = st
+        if saw_ack:
+            self._drain_stale_rx()
+            self._stream_desynced = False
+            return True
+        self._stream_desynced = True
+        return False
+
+    def try_restore_sync(self) -> bool:
+        """Attempt to restore stream sync by draining any late ack now in the buffer."""
+        if not self._stream_desynced:
+            return True
+        self._drain_stale_rx()
+        return not self._stream_desynced
 
     @property
     def max_sync_extension_s(self) -> float:
@@ -949,6 +1032,7 @@ class GrblStreamer:
         *,
         allow_sync_wait: bool = True,
         status_observer: Callable[[dict[str, Any]], str | None] | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         """Send one line and wait for ok/error/ALARM. Raises GrblDeviceError/GrblTimeout.
 
@@ -1000,9 +1084,11 @@ class GrblStreamer:
             queued = self.motion.remaining(now)
             if sync or queued > 0.0:
                 extra = queued + self.sync_margin_s
+        self._drain_stale_rx()
         self._write((line + self.line_ending).encode("ascii"))
+        eff_timeout = self.timeout if timeout is None else max(0.01, float(timeout))
         start = time.monotonic()
-        deadline = start + self.timeout + extra
+        deadline = start + eff_timeout + extra
         reset_gen = self._reset_generation
         messages: list[str] = []
         # Poll `?` only inside an extended (motion-aware) wait and only when the caller
@@ -1098,7 +1184,7 @@ class GrblStreamer:
                     continue
                 else:
                     messages.append(ln)
-            raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
+            raise GrblTimeout(f"no ok for {line!r} within {eff_timeout + extra:.1f}s")
         finally:
             if deadline > initial_deadline:
                 self._job_extension_used_s += max(
@@ -1161,30 +1247,39 @@ class GrblStreamer:
             ]
         return wcs_vals
 
-    def _resolve_wco_from_controller(self, axis_count: int) -> list[float]:
+    def _resolve_wco_from_controller(self, axis_count: int) -> tuple[list[float], str]:
         """Query `$G` + `$#` once per attachment to learn WCO when `$10=1` omits `WCO:`."""
         self._wco_queried = True
         fallback = [0.0] * axis_count
+        q_timeout = min(self.timeout, self.offset_query_timeout_s)
+        resync_wait = min(self.timeout, 0.25)
         wcs = "G54"
         try:
-            gc_res = self.send_line("$G", allow_sync_wait=False)
+            gc_res = self.send_line("$G", allow_sync_wait=False, timeout=q_timeout)
             wcs = self._parse_active_wcs(gc_res.get("messages", []))
         except GrblDeviceError:
             pass
         except GrblTimeout:
-            return fallback
+            self._resync_after_timeout(resync_wait)
+            return fallback, "fallback"
         try:
-            off_res = self.send_line("$#", allow_sync_wait=False)
-        except (GrblTimeout, GrblDeviceError):
-            return fallback
+            off_res = self.send_line("$#", allow_sync_wait=False, timeout=q_timeout)
+        except GrblTimeout:
+            self._resync_after_timeout(resync_wait)
+            return fallback, "fallback"
+        except GrblDeviceError:
+            return fallback, "fallback"
         wco = self._parse_work_offset(off_res.get("messages", []), wcs, axis_count)
-        return wco if wco is not None else fallback
+        if wco is not None:
+            return wco, "offsets"
+        return fallback, "fallback"
 
     def _apply_wco(self, st: dict[str, Any], *, query_if_missing: bool) -> None:
         """Populate `st['wpos']` from `WCO:` or cached/`$#` offset, falling back to `[0,0,0]`."""
         if "WCO" in st["fields"]:
             try:
                 self._last_wco = [float(x) for x in str(st["fields"]["WCO"]).split(",")]
+                self._last_wco_source = "status"
                 self._wco_queried = True
             except ValueError:
                 pass
@@ -1192,13 +1287,21 @@ class GrblStreamer:
             if query_if_missing and self._last_wco is None and not self._wco_queried:
                 state = str(st.get("state") or "")
                 if not state.startswith(("Run", "Hold", "Door", "Home", "Jog")):
-                    self._last_wco = self._resolve_wco_from_controller(len(st["mpos"]))
+                    self._last_wco, self._last_wco_source = self._resolve_wco_from_controller(
+                        len(st["mpos"])
+                    )
             wco = self._last_wco if self._last_wco is not None else [0.0] * len(st["mpos"])
+            src = (
+                self._last_wco_source
+                if self._last_wco is not None and self._last_wco_source is not None
+                else "fallback"
+            )
             if len(wco) >= len(st["mpos"]):
                 st["wpos"] = [
                     round(m - w, 6)
                     for m, w in zip(st["mpos"], wco, strict=False)
                 ]
+                st["wpos_source"] = src
 
     # --- realtime ---
     def request_status(self) -> dict[str, Any]:
@@ -1247,6 +1350,12 @@ class GrblStreamer:
             self._reset_generation += 1
             self._reset_at = time.monotonic()
         self._write(b"\x18")
+        was_fallback = self._last_wco_source == "fallback"
+        self._last_wco = None
+        self._last_wco_source = None
+        if not was_fallback:
+            self._wco_queried = False
+        self._stream_desynced = False
         self._job_extension_used_s = 0.0
         if self.motion is not None:
             self.motion.reset()
