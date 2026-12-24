@@ -15,6 +15,7 @@ from laserbeakd.store import T1_PRO_DICT
 from laserbeakd.transport import (
     MAX_SYNC_EXTENSION_S,
     MIN_PROGRESS_RATE_MM_S,
+    GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
     HeadProgress,
@@ -253,3 +254,179 @@ def test_daemon_ok_wait_is_bounded_when_the_head_keeps_moving(tmp_path):
     assert d._homed is False
     written = _written(h)
     assert b"!" in written and b"\x18" in written
+
+
+# --------------------------------------------------------------------------- #
+# LBK-33: a garbled status report / worker exception fails OPEN (done/Idle)
+# --------------------------------------------------------------------------- #
+class GarbledStatusFake(MovingFake):
+    """Fake whose `?` reply is `<Run|MPos:1.0,zzz,0.0|FS:150,150>` on chosen calls."""
+
+    def __init__(self, *, garbled_calls=(), garbled_all=False, **kw):
+        self._status_calls = 0
+        self._garbled_calls = set(garbled_calls)
+        self._garbled_all = bool(garbled_all)
+        super().__init__(**kw)
+
+    def _status_line(self) -> str:
+        self._status_calls += 1
+        if self._garbled_all or self._status_calls in self._garbled_calls:
+            return "<Run|MPos:1.0,zzz,0.0|FS:150,150>"
+        return super()._status_line()
+
+
+class ExplodingFake(FakeGrblSerial):
+    """Fake that raises a non-OSError (unexpected) exception from readline mid-stream."""
+
+    def __init__(self, *, after_lines=5, **kw):
+        self._after = after_lines
+        super().__init__(**kw)
+
+    def readline(self):
+        if self._line_count >= self._after and self.state == "Run":
+            raise ValueError("boom: unexpected transport failure")
+        return super().readline()
+
+
+def test_garbled_status_report_is_a_failed_sample_not_an_exception():
+    # ONE unparseable report must not escape the read loop: it is counted and skipped,
+    # the wait continues and the ok still lands.
+    conn = GarbledStatusFake(
+        boot_noise=[], laser_sync=True, run_spindle=150, run_feed=60,
+        advance_mm_per_s=1.0, garbled_calls={2},
+    )
+    s = GrblStreamer(
+        conn, timeout=0.1, max_queued_motion_s=0.4, sync_margin_s=0.1,
+        sync_poll_s=0.02, max_sync_extension_s=1.0,
+    )
+    conn.reset_input_buffer()
+    s.send_line("M5")
+    s.send_line("G1 F60")
+    s.send_line("G1 X1.000 Y0.000")  # 1 mm at F60 = 1 s queued, ok is not sync'd
+    res = s.send_line("M5", status_observer=lambda st: None)
+    assert res["ok"] is True
+    assert s.malformed_status == 1
+    assert conn._status_calls >= 4, "the poll loop must have kept reading after the garbled line"
+
+
+def test_a_run_of_garbled_status_reports_fails_closed_with_a_device_error():
+    # Three unparseable reports in a row: the status channel is broken -> a device error
+    # (handled by the worker as a fail-closed device error), never a crash out of the loop
+    # and never a silent extension.
+    conn = GarbledStatusFake(boot_noise=[], laser_sync=True, garbled_all=True)
+    s = GrblStreamer(
+        conn, timeout=0.1, max_queued_motion_s=0.4, sync_margin_s=0.1, sync_poll_s=0.02,
+    )
+    conn.reset_input_buffer()
+    s.send_line("M5")
+    s.send_line("G1 F60")
+    s.send_line("G1 X1.000 Y0.000")
+    t0 = time.monotonic()
+    with pytest.raises(GrblDeviceError) as exc:
+        s.send_line("M5", status_observer=lambda st: None)
+    assert "unparseable status report" in str(exc.value)
+    assert "zzz" in str(exc.value)
+    assert time.monotonic() - t0 < 2.0
+    assert s.malformed_status == 3
+
+
+def test_request_status_skips_a_garbled_report_instead_of_raising():
+    # get_status / the between-line poll share request_status: a garbled reply is a
+    # failed sample, not an exception out of the lock
+    class DoubleStatusFake(FakeGrblSerial):
+        def write(self, data):
+            text = data.decode("ascii", errors="replace") if isinstance(data, bytes) else str(data)
+            if text == "?" and not self._buf:
+                with self._lock:
+                    self.written.append(data)
+                    self._emit("<Run|MPos:1.0,zzz,0.0|FS:0,0>")
+                    self._emit(self._status_line())
+                return len(data)
+            return super().write(data)
+
+    conn = DoubleStatusFake(boot_noise=[])
+    s = GrblStreamer(conn, timeout=0.5)
+    conn.reset_input_buffer()
+    st = s.request_status()
+    assert st["state"] == "Idle"
+    assert s.malformed_status == 1
+
+
+def test_daemon_garbled_status_intervenes_and_never_settles_done(tmp_path):
+    # The audit's repro: 6 good status polls, then the board answers `?` with
+    # `<Run|MPos:0.5,zzz,0.0|...>` during the in-wait. Pre-fix: ValueError killed the
+    # worker, the job was published done / end_state Idle / lines_ok 7/8, no feed hold,
+    # no soft reset, homed still True. Post-fix: intervention + error settlement.
+    import threading
+
+    h = Harness(
+        tmp_path,
+        fake_cls=GarbledStatusFake,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 0,
+                     "garbled_calls": {7, 8, 9, 10}},
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+        stream_timeout=0.3,
+    )
+    uncaught: list[str] = []
+    orig_hook = threading.excepthook
+    threading.excepthook = lambda args: uncaught.append(repr(args.exc_value))
+    try:
+        d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+        t0 = time.monotonic()
+        d.wait_for_job(timeout=15)
+        elapsed = time.monotonic() - t0
+    finally:
+        threading.excepthook = orig_hook
+
+    assert uncaught == [], f"uncaught exception in the stream thread: {uncaught}"
+    assert elapsed < 3.0, f"garbled status must fail closed quickly, took {elapsed:.2f}s"
+    assert d.state == "error"
+    result = _result(job)
+    assert result["state"] == "error"
+    assert result["end_state"] != "Idle", "a garbled status must never settle done/Idle"
+    assert result["end_state"] == "Error"
+    assert result["lines_ok"] == 7 and result["lines_total"] == 8
+    assert any("unparseable status report" in e for e in result["errors"])
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "< " in ev and "unparseable status report" in ev
+    assert "# watchdog: device_error offending_line=M5" in ev
+    assert "# watchdog: feed hold -> M5 -> soft reset" in ev
+    written = _written(h)
+    assert b"!" in written, "feed hold not sent"
+    assert b"\x18" in written, "soft reset not sent"
+    assert d._homed is False
+    assert any(a["action"] == "intervene" and a["args"]["reason"] == "device_error" for a in _audit(h))
+
+
+def test_worker_exception_settles_fail_closed_not_done(tmp_path):
+    # Any unexpected exception inside the stream (not just OSError): the worker must
+    # catch it, run the fail-closed intervention and publish an error settlement.
+    import threading
+
+    h = Harness(tmp_path, fake_cls=ExplodingFake, fake_kwargs={"after_lines": 5},
+                stream_timeout=0.3, watchdog_interval=0.05)
+    uncaught: list[str] = []
+    orig_hook = threading.excepthook
+    threading.excepthook = lambda args: uncaught.append(repr(args.exc_value))
+    try:
+        d, s, job = h.start_stream()
+        assert d.wait_for_job(timeout=10) is True
+    finally:
+        threading.excepthook = orig_hook
+
+    assert uncaught == [], f"uncaught exception in the stream thread: {uncaught}"
+    assert d.state == "error"
+    result = _result(job)
+    assert result["state"] == "error"
+    assert result["end_state"] == "Error"
+    assert result["lines_ok"] < result["lines_total"]
+    assert any("worker error: ValueError" in e for e in result["errors"])
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "< worker error: ValueError" in ev
+    assert "# watchdog: worker_error" in ev
+    assert "# watchdog: feed hold -> M5 -> soft reset" in ev
+    written = _written(h)
+    assert b"!" in written and b"\x18" in written
+    assert d._homed is False
+    assert any(a["action"] == "intervene" and a["args"]["reason"] == "worker_error" for a in _audit(h))

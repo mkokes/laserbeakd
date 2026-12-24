@@ -1138,7 +1138,12 @@ class Daemon:
             self._trigger_watchdog("client_disconnected")
 
     def _trigger_watchdog(self, reason: str) -> None:
-        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line."""
+        """Intervene from any thread: feed hold → M5/S0 → soft reset; record the offending line.
+
+        LBK-33: every step is best-effort on its own — an unexpected error (a garbled
+        report inside the safety M5, a dead handle) must never skip the remaining steps
+        or leave the intervention half-done.
+        """
         if self._watchdog_reason is not None:
             return
         self._watchdog_reason = reason
@@ -1152,29 +1157,29 @@ class Daemon:
             try:
                 # realtime feed hold is a single byte and always immediate
                 streamer.feed_hold()
-                time.sleep(0.02)
-                acquired = self._serial_lock.acquire(timeout=1.0)
-                try:
-                    if acquired:
-                        prev_timeout = streamer.timeout
-                        streamer.timeout = min(prev_timeout, 0.3)
-                        try:
-                            # safety M5: never wait for queued motion — the feed hold is
-                            # already active and the soft reset follows immediately
-                            streamer.send_line("M5", allow_sync_wait=False)
-                        except (GrblDeviceError, GrblTimeout, OSError):
-                            pass
-                        finally:
-                            streamer.timeout = prev_timeout
-                    try:
-                        streamer.soft_reset(signal=True)
-                    except OSError:
-                        pass
-                finally:
-                    if acquired:
-                        self._serial_lock.release()
             except Exception:
                 pass
+            time.sleep(0.02)
+            acquired = self._serial_lock.acquire(timeout=1.0)
+            try:
+                if acquired:
+                    prev_timeout = streamer.timeout
+                    streamer.timeout = min(prev_timeout, 0.3)
+                    try:
+                        # safety M5: never wait for queued motion — the feed hold is
+                        # already active and the soft reset follows immediately
+                        streamer.send_line("M5", allow_sync_wait=False)
+                    except Exception:
+                        pass
+                    finally:
+                        streamer.timeout = prev_timeout
+                try:
+                    streamer.soft_reset(signal=True)
+                except Exception:
+                    pass
+            finally:
+                if acquired:
+                    self._serial_lock.release()
 
     def _note_watchdog_status(self, st: dict, state: dict, now: float | None = None) -> tuple[str | None, bool]:
         """Apply the beam-on / no-motion rule to one controller status sample.
@@ -1353,6 +1358,19 @@ class Daemon:
                         end_state = "Error"
                         self._current_line = None
                         break
+                    except Exception as e:  # noqa: BLE001 - LBK-33: fail closed on anything
+                        # an unexpected error inside the stream (transport, parse, device):
+                        # never die silently and never publish the job as done — stop the
+                        # beam through the watchdog and settle as an error
+                        msg = f"worker error: {type(e).__name__}: {e}"
+                        errors.append(msg)
+                        job.errors = errors
+                        offending = self._current_line
+                        ev.write(f"! {offending if offending is not None else '<none>'}\n< {msg}\n")
+                        self._trigger_watchdog("worker_error")
+                        end_state = "Error"
+                        self._current_line = None
+                        break
                     if self._aborted or self._watchdog_reason:
                         # the ok that satisfied this line arrived after an abort/watchdog
                         # soft reset, so the line never executed: do not count it as ok
@@ -1396,6 +1414,19 @@ class Daemon:
                     f"# done lines_ok={lines_ok} lines_total={len(lines)} errors={len(errors)} "
                     f"duration_s={duration:.2f} end_state={end_state}\n"
                 )
+        except Exception as e:  # noqa: BLE001 - LBK-33: outer fail-closed boundary
+            # an error outside the read loop (evidence file, between-line poll, per-line
+            # validation) must still stop the beam and settle the job as an error
+            msg = f"worker error: {type(e).__name__}: {e}"
+            errors.append(msg)
+            job.errors = errors
+            try:
+                folder.append_evidence(f"< {msg}\n")
+            except OSError:
+                pass
+            self._trigger_watchdog("worker_error")
+            if end_state == "Idle":
+                end_state = "Error"
         finally:
             duration = time.monotonic() - start
             self._watchdog_stop.set()
@@ -1406,7 +1437,11 @@ class Daemon:
                 end_state = "Aborted"
                 job.state = "aborted"
                 self._set_state("idle")
-            elif self._watchdog_reason or errors:
+            elif self._watchdog_reason or errors or end_state != "Idle" or lines_ok < len(lines):
+                # LBK-33: fail closed — only a clean, complete stream settles done/Idle;
+                # everything else is an error (never `done` with lines missing)
+                if end_state == "Idle":
+                    end_state = "Error"
                 job.state = "error"
                 self._set_state("error")
             else:

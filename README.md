@@ -96,9 +96,14 @@ grants are single-use and expire; every streamed line is re-checked for the enve
 S/F caps and homed-before-move; a stopped-sender watchdog (client disconnect, `ok`
 timeout, or status showing beam-on with no motion) does feed-hold → M5 → soft reset and
 records the offending line; `frame` is a beam-off G0 trace; there is no standalone
-fire/laser-on tool. `abort` works at any access level and any state: feed hold → soft
-reset, logged once in the job's `evidence.log`, and a `ok` that arrives after the reset
-is never counted as a completed line (`lines_ok` never exceeds `lines_done`).
+fire/laser-on tool. An unparseable status report (`<Run|MPos:1.0,zzz,0.0|…>`, wire noise)
+is treated as a failed sample: counted and skipped, never an exception out of the read
+loop, and three in a row fail the wait closed as a device error. The stream worker catches
+every exception and settles fail-closed — only a clean, complete stream ends `done`/`Idle`;
+anything else runs the watchdog intervention and ends in an error state. `abort` works at
+any access level and any state: feed hold → soft reset, logged once in the job's
+`evidence.log`, and an `ok` that arrives after the reset is never counted as a completed
+line (`lines_ok` never exceeds `lines_done`).
 `audit.jsonl` is append-only and hash-chained (`verify_audit_chain`).
 
 The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`

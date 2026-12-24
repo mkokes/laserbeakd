@@ -35,6 +35,13 @@ PROGRESS_RATE_TOLERANCE = 0.9
 # base budget or this cap.
 MAX_SYNC_EXTENSION_S = 60.0
 
+# LBK-33: a status report that cannot be parsed (`<Run|MPos:1.0,zzz,0.0|...>`, noise on
+# the wire, a firmware quirk) used to raise ValueError out of the read loop and kill the
+# stream worker, which then published the job as done/Idle (fail open). An unparseable
+# report is now a failed sample: counted and skipped; this many in a row means the status
+# channel is broken and the wait fails closed with a device error.
+MAX_MALFORMED_STATUS = 3
+
 _LINE_ENDING = "\n"
 _BANNER_RE = re.compile(r"^Grbl\s+([0-9]+\.[0-9]+[a-z]?)")
 _INFO_RE = re.compile(r"^\[([A-Za-z_]+):(.*)\]\s*$")
@@ -438,7 +445,11 @@ def probe(
         )
         if found:
             result.status_raw = line.strip()
-            result.status = parse_status(line)
+            try:
+                result.status = parse_status(line)
+            except (TypeError, ValueError):
+                # LBK-33: a garbled `?` reply must not fail the whole probe
+                result.status = {}
 
         result.boot_noise = noise
         result.timings["total_s"] = round(time.monotonic() - t0, 3)
@@ -612,6 +623,9 @@ class GrblStreamer:
         # LBK-32: total extension cap + the rate that counts as real head motion
         self.max_sync_extension_s = max(0.0, float(max_sync_extension_s))
         self.min_progress_mm_s = float(min_progress_mm_s)
+        # LBK-33: unparseable status reports seen (total) / in a row (current streak)
+        self.malformed_status = 0
+        self._malformed_run = 0
         self.motion: MotionModel | None = (
             MotionModel(
                 rapid_feed_mm_per_min=rapid_feed_mm_per_min,
@@ -706,7 +720,21 @@ class GrblStreamer:
             if kind == "alarm":
                 raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
             if kind == "status":
-                st = parse_status(ln)
+                try:
+                    st = parse_status(ln)
+                except (TypeError, ValueError) as e:
+                    # LBK-33: a garbled report is a failed sample — never let the parse
+                    # error escape the read loop and kill the stream worker. A run of
+                    # them means the status channel itself is broken: fail closed.
+                    self.malformed_status += 1
+                    self._malformed_run += 1
+                    self.messages.append(ln)
+                    if self._malformed_run >= MAX_MALFORMED_STATUS:
+                        raise GrblDeviceError(
+                            f"{line!r} -> unparseable status report {ln!r}: {e}"
+                        ) from e
+                    continue
+                self._malformed_run = 0
                 self.last_status = st
                 now = time.monotonic()
                 if tracker.note(status_position(st), now) and not clamped and poll_s > 0.0:
@@ -743,7 +771,11 @@ class GrblStreamer:
 
     # --- realtime ---
     def request_status(self) -> dict[str, Any]:
-        """Send `?` (no newline) and parse the status report."""
+        """Send `?` (no newline) and parse the status report.
+
+        LBK-33: an unparseable `<...>` report is a failed sample (counted and skipped),
+        not an exception out of the reader.
+        """
         self._write(b"?")
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
@@ -753,8 +785,13 @@ class GrblStreamer:
                 continue
             kind, _ = classify_line(ln)
             if kind == "status":
-                self.last_status = parse_status(ln)
-                return self.last_status
+                try:
+                    st = parse_status(ln)
+                except (TypeError, ValueError):
+                    self.malformed_status += 1
+                    continue
+                self.last_status = st
+                return st
         raise GrblTimeout(f"no status report within {self.timeout}s")
 
     def feed_hold(self) -> None:
