@@ -29,7 +29,10 @@ from laserbeakd.profiles import MachineProfile
 from laserbeakd.store import ProfileStore
 from laserbeakd.transport import (
     MAX_QUEUED_MOTION_S,
+    MAX_SYNC_EXTENSION_S,
+    MIN_PROGRESS_FEED_MM_PER_MIN,
     MIN_PROGRESS_RATE_MM_S,
+    PROGRESS_RATE_TOLERANCE,
     GrblDeviceError,
     GrblStreamer,
     GrblTimeout,
@@ -37,6 +40,9 @@ from laserbeakd.transport import (
     HeadProgress,
     MotionModel,
     probe,
+    required_rate_mm_s,
+    status_feed_mm_per_min,
+    status_position,
     status_shows_motion,
 )
 
@@ -391,6 +397,38 @@ def job_queued_motion_s(lines: Iterable[str], profile: MachineProfile) -> float:
     line stayed queued until the trailing planner-synced line. Capped by the model's own
     absolute ceiling.
     """
+    return _job_motion_model(lines, profile).backlog_s
+
+
+def job_motion_time_s(lines: Iterable[str], profile: MachineProfile) -> float:
+    """Uncapped estimate (s) of the job's total commanded motion at its own feeds (LBK-40).
+
+    Same accounting as `job_queued_motion_s` but without the 30 s model ceiling: a
+    property of the G-code alone. Used to size the sync-wait extension cap so a long slow
+    line (e.g. 54 mm at F30 = 108 s) is not truncated while its head is really advancing.
+    A stopped or creeping head still trips the no-motion rule within the in-wait
+    threshold (5 s), long before this matters.
+    """
+    return _job_motion_model(lines, profile).total_motion_s
+
+
+def sync_extension_cap_s(job_motion_s: float, current_s: float = MAX_SYNC_EXTENSION_S) -> float:
+    """Total sync-wait extension cap (s) for a job (LBK-40 / D4-2).
+
+    `max(current_s, 2 x the job's own commanded motion time)` — the default `current_s` is
+    `MAX_SYNC_EXTENSION_S` (60 s). The old flat 60 s truncated a genuinely progressing slow
+    line (54 mm at F30 = 108 s against a 36 s base + 60 s cap); a job whose own motion
+    needs longer raises the cap, a shorter one keeps whatever the caller configured (a
+    tighter test/operator cap is never widened past 2x the job's motion). The cap scales
+    with the G-code, never with the controller's behaviour, so the worst-case wait for a
+    synced line stays bounded (stream_timeout + budget + margin + cap) while a head that
+    really reports progress gets the time its own motion needs.
+    """
+    return max(float(current_s), 2.0 * max(0.0, float(job_motion_s)))
+
+
+def _job_motion_model(lines: Iterable[str], profile: MachineProfile) -> MotionModel:
+    """Throw-away `MotionModel` run over the job lines with no wall-clock drain."""
     model = MotionModel(
         rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
         max_queued_s=MAX_QUEUED_MOTION_S,
@@ -398,7 +436,7 @@ def job_queued_motion_s(lines: Iterable[str], profile: MachineProfile) -> float:
     now = time.monotonic()
     for line in lines:
         model.note(line, now)
-    return model.backlog_s
+    return model
 
 
 def queued_motion_budget_s(profile: MachineProfile, lines: Iterable[str] | None = None) -> float:
@@ -455,8 +493,12 @@ class Daemon:
             else float(in_wait_no_motion_s)
         )
         # LBK-32: minimum head speed that counts as real progress (mm/s); a creep below
-        # it is treated as beam-on/no-motion
+        # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
+        # relative to the awaited motion's commanded feed when that is known.
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
+        # LBK-40: last status sample's motion evidence (rate / required rate), attached to
+        # the intervention audit record when the beam-on/no-motion rule trips.
+        self._last_motion_sample: dict[str, Any] | None = None
         self._state = "idle"
         self._state_lock = threading.RLock()
         self._job: JobProgress | None = None
@@ -735,6 +777,9 @@ class Daemon:
             "job_state": job.state if job else None,
             "current_job": job.to_dict() if job else None,
             "last_job": self._last_job,
+            # LBK-40 / D4-6: always present — True until a fresh poll is made in this call
+            # (detached, streaming, or a poll skipped behind a busy serial lock)
+            "machine_status_stale": True,
             "session_id": session.id,
             "session_level": session.level,
         }
@@ -1330,6 +1375,13 @@ class Daemon:
             # so a legitimate job slower than min_feed_mm_per_min is not timed out.
             if self._streamer is not None and self._streamer.motion is not None:
                 self._streamer.motion.max_queued_s = queued_motion_budget_s(profile, lines)
+                # LBK-40 / D4-2: the sync-wait extension cap scales with the job's own
+                # commanded motion so a long slow line is not truncated while the head is
+                # really advancing (never lowers a tighter cap a caller set explicitly)
+                self._streamer.max_sync_extension_s = sync_extension_cap_s(
+                    job_motion_time_s(lines, profile),
+                    self._streamer.max_sync_extension_s,
+                )
             self._aborted = False
             self._watchdog_reason = None
             self._job_controller = session.id
@@ -1393,13 +1445,19 @@ class Daemon:
         LBK-33: every step is best-effort on its own — an unexpected error (a garbled
         report inside the safety M5, a dead handle) must never skip the remaining steps
         or leave the intervention half-done.
+
+        LBK-40 / D4-5: the stop bytes go out FIRST. The audit record — the only step that
+        can raise something other than OSError (a broken audit sink) — is written after
+        the intervention and guarded on its own, so it can never leave the beam on.
+        `_watchdog_reason` stays the first, infallible latch because the stream worker
+        also reads it to stop sending further lines; nothing between the latch and the
+        stop bytes can raise.
         """
         if self._watchdog_reason is not None:
             return
         self._watchdog_reason = reason
         offending = self._current_line or self._last_sent_line
         self._watchdog_offending = offending
-        self.audit("watchdog", "intervene", {"reason": reason, "line": offending}, "intervened")
         streamer = self._streamer
         if streamer is not None:
             # soft reset wipes GRBL's position reference; require homing again
@@ -1430,6 +1488,15 @@ class Daemon:
             finally:
                 if acquired:
                     self._serial_lock.release()
+        try:
+            args: dict[str, Any] = {"reason": reason, "line": offending}
+            if reason == "laser_on_no_motion" and self._last_motion_sample is not None:
+                # LBK-40: what the last status sample showed (observed vs required head
+                # rate) so a stall and an under-speed creep are diagnosable from the audit
+                args["motion"] = dict(self._last_motion_sample)
+            self.audit("watchdog", "intervene", args, "intervened")
+        except Exception:
+            pass
 
     def _note_watchdog_status(
         self,
@@ -1438,6 +1505,7 @@ class Daemon:
         now: float | None = None,
         *,
         no_motion_s: float | None = None,
+        expected_rate_mm_s: float | None = None,
     ) -> tuple[str | None, bool]:
         """Apply the beam-on / no-motion rule to one controller status sample.
 
@@ -1446,9 +1514,19 @@ class Daemon:
         planner-synced `ok`. Returns (reason, moved).
 
         LBK-32: `moved` is positive evidence of *meaningful* progress — the head advanced
-        at least `HeadProgress.min_rate_mm_s` since the last progress anchor — not any
-        position delta. A head that ticks, oscillates or creeps slower than that is
-        treated as no-motion (the timer keeps running) and the rule intervenes.
+        by at least `MIN_PROGRESS_DISPLACEMENT_MM` and at a sufficient rate since the last
+        progress anchor — not any position delta. A head that ticks, oscillates or creeps
+        slower than that is treated as no-motion (the timer keeps running) and the rule
+        intervenes.
+
+        LBK-40: `expected_rate_mm_s` is the speed of the motion being waited on (the job's
+        own commanded feed / 60, from the streamer's MotionModel). The required rate is
+        `max(0.05, min(0.5, expected_rate_mm_s * 0.5))` (x 0.9 jitter tolerance): a
+        legitimate slow preset (F10..F27) is progress, a head far slower than commanded
+        (creep against F300) is not, and an absurdly slow command (F0.001) floors at
+        0.05 mm/s so any genuine movement counts. With no expected rate (no MotionModel /
+        no feed yet) the absolute fallback applies. The same rule is used by the
+        between-line poll and the in-wait observer.
 
         LBK-35: a report with no position field is UNKNOWN (not "not moving"): the
         reported feed is used as the available evidence instead.
@@ -1463,7 +1541,29 @@ class Daemon:
         if tracker is None:
             tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
             state["progress"] = tracker
-        moved = status_shows_motion(st, tracker, now)
+        moved = status_shows_motion(st, tracker, now, expected_rate_mm_s=expected_rate_mm_s)
+        # diagnostics for the intervention audit: why was this sample progress or not?
+        if status_position(st) is None:
+            # LBK-35 feed-only evidence: the reported feed was compared, not a rate
+            required = required_rate_mm_s(
+                expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
+            )
+            feed = status_feed_mm_per_min(st)
+            observed = None if feed is None else feed / 60.0
+            basis = "feed"
+        else:
+            required = tracker.required_rate_mm_s(expected_rate_mm_s) * PROGRESS_RATE_TOLERANCE
+            observed = tracker.last_rate_mm_s
+            basis = "position"
+        self._last_motion_sample = {
+            "basis": basis,
+            "observed_rate_mm_s": None if observed is None else round(observed, 4),
+            "required_rate_mm_s": round(required, 4),
+            "expected_rate_mm_s": (
+                None if expected_rate_mm_s is None else round(float(expected_rate_mm_s), 4)
+            ),
+            "moved": bool(moved),
+        }
         if state.get("last_motion_at") is None:
             state["last_motion_at"] = now
         if moved:
@@ -1492,21 +1592,31 @@ class Daemon:
         if not st:
             return None
         self._last_machine_status = st
-        reason, _moved = self._note_watchdog_status(st, state, now)
+        reason, _moved = self._note_watchdog_status(
+            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s()
+        )
         return reason
 
-    def _make_wait_observer(self, wd_state: dict) -> Callable[[dict[str, Any]], str | None]:
+    def _make_wait_observer(
+        self, wd_state: dict, streamer: GrblStreamer
+    ) -> Callable[[dict[str, Any]], str | None]:
         """Status observer handed to send_line's extended ok-wait (LBK-27).
 
         Runs on the stream worker thread inside send_line's read loop — the worker owns
         the serial reader for the whole call, so the in-wait `?` poll cannot race the
         `ok` reader (no other thread ever polls while a job is running).
+
+        LBK-40: the awaited motion's commanded feed (the streamer's MotionModel) is the
+        yardstick for "is the head really moving" — a slow preset tracks its own feed.
         """
 
         def observe(st: dict[str, Any]) -> str | None:
             self._last_machine_status = st
             reason, _moved = self._note_watchdog_status(
-                st, wd_state, no_motion_s=self.in_wait_no_motion_s
+                st,
+                wd_state,
+                no_motion_s=self.in_wait_no_motion_s,
+                expected_rate_mm_s=streamer.expected_rate_mm_s(),
             )
             return reason
 
@@ -1531,14 +1641,15 @@ class Daemon:
         wd_state: dict = {
             "last_motion_at": time.monotonic(),
             "last_poll": 0.0,
-            # LBK-32: a profile that declares a slower floor than the default minimum rate
-            # gets that lower rate (a job at its declared slowest feed is legitimate);
-            # otherwise the default 0.5 mm/s (30 mm/min) applies.
+            # LBK-32/40: the absolute rate is only the FALLBACK for when the awaited
+            # motion's commanded feed is unknown (no MotionModel / no F yet). Progress is
+            # judged relative to the job's own commanded feed, taken from the streamer's
+            # MotionModel on every sample (`expected_rate_mm_s`).
             "min_progress_mm_s": min(
                 self.min_progress_rate_mm_s, profile.min_feed_mm_per_min / 60.0
             ),
         }
-        wait_observer = self._make_wait_observer(wd_state)
+        wait_observer = self._make_wait_observer(wd_state, streamer)
         try:
             with folder.evidence_path.open("w", encoding="utf-8") as ev:
                 ev.write(f"# job {job.job_id} machine {machine_id} lines {len(lines)}\n")
@@ -1701,55 +1812,66 @@ class Daemon:
             if end_state == "Idle":
                 end_state = "Error"
         finally:
+            # LBK-40 / D4-4: settlement can fail (corrupt result.json, a disk error that
+            # is not an OSError) — it must never escape this thread or leak the job-slot
+            # lock, so the body is guarded and the lock is released in an inner finally.
             duration = time.monotonic() - start
-            self._watchdog_stop.set()
-            wt = self._watchdog_thread
-            if wt is not None and wt is not threading.current_thread():
-                wt.join(timeout=1.0)
-            if self._aborted:
-                end_state = "Aborted"
-                job.state = "aborted"
-                self._set_state("idle")
-            elif self._watchdog_reason or errors or end_state != "Idle" or lines_ok < len(lines):
-                # LBK-33: fail closed — only a clean, complete stream settles done/Idle;
-                # everything else is an error (never `done` with lines missing)
-                if end_state == "Idle":
-                    end_state = "Error"
-                job.state = "error"
-                self._set_state("error")
-            else:
-                job.state = "done"
-                self._set_state("idle")
-            self._current_line = None
-            result = folder.read_result() or {}
-            result.update(
-                {
+            try:
+                self._watchdog_stop.set()
+                wt = self._watchdog_thread
+                if wt is not None and wt is not threading.current_thread():
+                    wt.join(timeout=1.0)
+                if self._aborted:
+                    end_state = "Aborted"
+                    job.state = "aborted"
+                    self._set_state("idle")
+                elif (
+                    self._watchdog_reason or errors or end_state != "Idle"
+                    or lines_ok < len(lines)
+                ):
+                    # LBK-33: fail closed — only a clean, complete stream settles done/Idle;
+                    # everything else is an error (never `done` with lines missing)
+                    if end_state == "Idle":
+                        end_state = "Error"
+                    job.state = "error"
+                    self._set_state("error")
+                else:
+                    job.state = "done"
+                    self._set_state("idle")
+                self._current_line = None
+                self._last_job = {
                     "job_id": job.job_id,
-                    "machine_id": machine_id,
-                    "lines_total": len(lines),
+                    "state": job.state,
+                    "end_state": end_state,
                     "lines_ok": lines_ok,
+                    "lines_total": len(lines),
                     "errors": errors,
                     "duration_s": round(duration, 3),
-                    "end_state": end_state,
-                    "state": job.state,
                 }
-            )
-            folder.write_result(result)
-            self._last_job = {
-                "job_id": job.job_id,
-                "state": job.state,
-                "end_state": end_state,
-                "lines_ok": lines_ok,
-                "lines_total": len(lines),
-                "errors": errors,
-                "duration_s": round(duration, 3),
-            }
-            try:
-                clear_tmp(self.roots)
-            except OSError:
-                pass
-            lock.release()
-            self._aborted = False
+                try:
+                    result = folder.read_result() or {}
+                    result.update(
+                        {
+                            "job_id": job.job_id,
+                            "machine_id": machine_id,
+                            "lines_total": len(lines),
+                            "lines_ok": lines_ok,
+                            "errors": errors,
+                            "duration_s": round(duration, 3),
+                            "end_state": end_state,
+                            "state": job.state,
+                        }
+                    )
+                    folder.write_result(result)
+                except Exception:
+                    pass
+                try:
+                    clear_tmp(self.roots)
+                except Exception:
+                    pass
+            finally:
+                lock.release()
+                self._aborted = False
 
     # ------------------------------------------------------------------ #
     # settings write (token bound to exact delta + read-back diff)

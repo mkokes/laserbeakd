@@ -91,24 +91,35 @@ def test_head_progress_needs_a_minimum_rate_not_any_tick():
 
 
 def test_creeping_head_trips_the_in_wait_intervention_before_the_budget(tmp_path):
-    # Live LBK-9-F6 shape: F0.001 clamped to FS 1.0, head crawling ~0.35 mm/s at S150,
-    # trailing M5 ok withheld for the (30 s) queued-motion budget. Every 0.2 s sample
-    # used to see a position delta, so the rule never fired; now a creep is no-motion.
+    # LBK-40: a real creeping head is one moving FAR SLOWER than the feed the job
+    # commanded. Here the job commands F300 (5 mm/s) and the head advances ~0.35 mm/s
+    # (~7 % of commanded) while the trailing M5 ok is withheld for ~2.5 s. The LBK-32
+    # rate rule refuses to call that progress, so the in-wait rule fires.
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S400\n"
+        "G1 F300\n"  # commanded 5 mm/s
+        "G1 X10.000 Y10.000\n"  # 12.73 mm at F300 = 2.55 s of queued motion
+        "M5\n"
+    )
     h = Harness(
         tmp_path,
         fake_cls=MovingFake,
-        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 1.0, "advance_mm_per_s": 0.35},
+        fake_kwargs={"laser_sync": True, "run_spindle": 400, "run_feed": 1.0, "advance_mm_per_s": 0.35},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
         in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
-    d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+    d, s, job = h.start_stream(gcode=gcode)
     t0 = time.monotonic()
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 3.0, f"creeping head took {elapsed:.2f}s to trip (budget is ~23 s)"
+    assert elapsed < 3.0, f"creeping head took {elapsed:.2f}s to trip (budget is ~24 s)"
     assert d.state == "error"
     result = _result(job)
     assert result["end_state"] == "Watchdog"
@@ -120,11 +131,30 @@ def test_creeping_head_trips_the_in_wait_intervention_before_the_budget(tmp_path
     assert b"!" in written and b"\x18" in written
     assert b"?" in written
     assert d._homed is False
+    # LBK-40: the audit record names the head's rate against the required rate, so a
+    # creep can be told apart from a standstill after the fact
+    rec = [a for a in _audit(h) if a["action"] == "intervene" and a["args"]["reason"] == "laser_on_no_motion"][-1]
+    motion = rec["args"]["motion"]
+    assert motion["expected_rate_mm_s"] == pytest.approx(5.0)
+    assert motion["required_rate_mm_s"] == pytest.approx(0.45)  # 0.5 mm/s ceiling x 0.9
+    assert motion["observed_rate_mm_s"] < 1.0 and motion["moved"] is False
 
 
 def test_ticking_head_trips_the_in_wait_intervention(tmp_path):
-    # 0.001 mm per status report (the audit's "mpos ticking" demo): the old `pos !=
-    # prev_pos` extension kept the wait alive past the ceiling; it must trip instead.
+    # 0.001 mm per status report against a commanded F300 (5 mm/s = 0.083 mm per 0.05 s
+    # poll): the tick is ~0.02 mm/s, ~0.4 % of commanded. The old `pos != prev_pos`
+    # extension kept the wait alive past the ceiling; the LBK-32/40 relative rate rule
+    # sees a head that does not advance as commanded and trips.
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S400\n"
+        "G1 F300\n"
+        "G1 X10.000 Y10.000\n"
+        "M5\n"
+    )
     h = Harness(
         tmp_path,
         fake_cls=TickingFake,
@@ -134,7 +164,7 @@ def test_ticking_head_trips_the_in_wait_intervention(tmp_path):
         in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
-    d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+    d, s, job = h.start_stream(gcode=gcode)
     t0 = time.monotonic()
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
@@ -212,11 +242,13 @@ def test_daemon_ok_wait_is_bounded_when_the_head_keeps_moving(tmp_path):
     # head parked and the position ticking. With a head that genuinely advances, the
     # extension applies — but only up to the hard total cap, after which the ok-timeout
     # watchdog fires (fail closed) instead of waiting forever.
+    # LBK-40: the head advances at the commanded F300 (5 mm/s) — the rule is relative to
+    # the job's own feed, so a 2 mm/s head against a commanded 5 mm/s is a creep not progress.
     h = Harness(
         tmp_path,
         fake_cls=MovingFake,
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60,
-                     "advance_mm_per_s": 2.0, "planner_time_scale": 40.0},
+                     "advance_mm_per_s": 5.0, "planner_time_scale": 40.0},
         stream_timeout=0.2,
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,

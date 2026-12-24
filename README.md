@@ -144,17 +144,38 @@ soft reset, `_homed` cleared). The threshold is 2 s between lines and, inside an
 ok-wait, at least `max(5 s, stream_timeout)` — the only live ok-latency measurement with
 the beam on (a force-synced `G1 F300` acked after 2.115 s, of which only ~0.25 s can be
 motion) sits well below it, so a healthy burn has real headroom.
-Motion means *meaningful progress*: the head must advance at least 0.5 mm/s (30 mm/min)
-since the last progress sample — a single 0.001 mm tick or a crawl below that rate (the
-T1 Pro clamps `F0.001` to `FS 1.0` and creeps at ~0.35 mm/s) counts as no-motion and
-trips the rule. A report with no position field at all (`$10` position bits off, or a fork
-that omits it) is unknown rather than stationary: the reported feed is used as the
-evidence instead, so a job at a real feed still completes while a zero-feed head still
-trips. The wait may run past the ceiling only while the controller reports such
-progress, and the total extension is itself capped at 60 s, so the worst-case ok-wait is
-`stream_timeout` + 30 s + 1 s margin + 60 s: a slow job is not cut off, but a silent,
-parked, creeping or endlessly "advancing" board still times out within the bound.
-Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion.
+Motion means *meaningful progress*: the head must advance by more than the reported
+position quantisation (0.005 mm) at **half the speed the job commanded** for the motion
+being waited on (the slowest G1 feed among the motion still queued, tracked by the
+streamer's motion model), clamped to `max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`.
+It is not a fixed floor: a legitimate slow preset (F10…F27, honoured as requested since
+LBK-34) is measured
+against its own feed and completes, while the 0.5 mm/s ceiling keeps the LBK-32 bar for
+fast jobs (the relative rule only ever lowers it). The same rule applies to the 2 s
+between-line poll and to the in-wait observer. A pair of 0.001 mm ticks is not progress;
+a head that stops trips the rule, and so does a head far slower than commanded (commanded
+F300 = 5 mm/s, observed 0.3 mm/s — the real creeping-head case). An absurdly slow command
+(F0.001 → ~1.7e-5 mm/s) floors at 0.05 mm/s = 3 mm/min, so the T1 Pro fork's clamped
+0.363 mm/s creep is far faster than commanded and completes normally — the 1 mm `F0.001`
+"parked-head" fixture is a very slow legitimate move, not a stall. A report with no
+position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
+than stationary: the reported feed is used instead (at least half the commanded feed, or
+10 mm/min when the commanded feed is unknown), so a job at a real feed still completes
+while a zero-feed head still trips; on such a board the rule is only a feed heuristic (a
+board that reports a non-zero feed while parked would not trip it). The wait may run past
+the ceiling only while the controller reports such progress, and the total extension is
+capped at `max(60 s, 2 x the job's own commanded motion time)` — a 54 mm line at F30
+(108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing" board
+still times out within `stream_timeout` + 30 s + 1 s margin + that cap.
+Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
+intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
+broken audit sink cannot leave the beam on.
+
+What the beam-on/no-motion rule can be proven with: a live stall cannot be produced by
+allowed job G-code (`G4` dwell lines are rejected by the stream guard, and the `F0.001`
+fixture is not a stall), so the stopped-head and under-speed trips are exercised on the
+fake serial harness (`tests/test_delta4_fixes.py`). A live pass can prove that a beam-on
+job moving as commanded — including a slow preset — completes.
 
 ## MCP facade, HTTP API, CLI
 

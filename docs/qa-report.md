@@ -479,3 +479,20 @@ Preconditions: `laserbeakd devices` → `COM8` `vid 1A86` `pid 7523` `machine_id
 | `diagnostics/reverify-d86ebf6/abort.json`, `lbk34_slow_preset.json`, `status_schema.json`, `shutdown_rpc.json`, `final_serial.json` | abort response/trail, LBK-34 prepare/preview results + gcode header, the `get_status` key set, shutdown refusals + admin exit timings, the post-exit raw `?` read |
 | `diagnostics/reverify-d86ebf6/audit-verify.json` | `verify_audit_chain` `(True, "ok")`, 138 records (44 new seq 95→138), per-action counts, probe/intervene/shutdown records, last hash, sha256 |
 | `diagnostics/reverify-d86ebf6/run_log.json`, `analysis.json`, `daemon-run1.stdout.log`, `.stderr.log` | every RPC response and the derived report numbers; the single serve startup line (pid 26440, ports 56746/56745), stderr empty |
+
+## Correction — LBK-40 (delta-4 audit): the "parked-head" fixture is not a stall, and the live no-motion check is retired
+
+**Date:** 2026-12-23 (post-audit, `fix/delta2-audit` LBK-40 commit) — **supersedes the premise of LBK-9-F9 and the step-6 "FAILED" verdict above; the historical evidence and step tables are unchanged.**
+
+The delta-3 pass recorded step 6 as FAILED because the approved 1 mm `G1 F0.001 / S150` fixture completed `done 8/8 Idle` instead of tripping `laser_on_no_motion`, and filed **LBK-9-F9** asking for a ~2 mm fixture so the guard could be exercised live. Both the live capture and the delta-4 audit show that premise was wrong:
+
+- **The fixture is not a parked head.** The T1 Pro fork clamps `F0.001` to `FS 1.0` and physically moves the head: 0.909 mm in 2.505 s = **0.363 mm/s ≈ F21.8** (beam on 1.862–4.367 s), and the 1 mm move completes — the trailing `M5` ok lands at 4.403 s. Under LBK-40's rule (progress is relative to the job's own commanded feed, floored at 0.05 mm/s = 3 mm/min) that motion is far *faster* than commanded and is correctly progress. **The correct outcome for that fixture is `done`/`Idle` 8/8 with no intervention**, which is what happened. F0.001 at 0.363 mm/s is speed-wise identical to a legitimate F21.8–F22 burn (honoured since LBK-34), so no speed threshold can call it a stall.
+- **There is no safe live stall fixture.** A truly non-progressing beam-on head needs a physical stall or a dwell, and `G4` dwell lines are rejected before sending by the stream guard (live step 7, `GuardViolation`). The 1 mm F0.001 fixture cannot hold the trailing `M5` ok past the 5 s in-wait floor (2.81 s), and a larger F0.001 fixture would only produce a longer *legitimate* slow move.
+
+**What the live check can and cannot prove (safety claim, corrected):**
+1. A beam-on head moving as commanded — including a slow preset (F10…F30) — **completes** and the wait is bounded by the per-line base budget (5 s + ≤30 s + 1 s margin) plus the job-scaled extension cap `max(60 s, 2 × the job's own commanded motion time)`. Live-observable.
+2. A beam-on head that **stops** (no position change) trips `laser_on_no_motion` at the in-wait threshold (5 s default; 2 s between lines). **Fake-harness only** (`tests/test_delta4_fixes.py`; previously the 4 mm creep / 5.511 s in-process diagnostic) — not reachable live.
+3. A beam-on head moving **far slower than commanded** (e.g. commanded F300 = 5 mm/s, observed 0.3 mm/s) trips the same rule. **Fake-harness only.**
+
+**Next live pass (recommended shape):** probe/attach/home; a 10 × 10 mm S150/F300 outline (unchanged); a **slow preset burn** (F20 or F30) that must complete `done/Idle` with the head at its commanded feed; the 1 mm `F0.001` fixture as a *slow-move completion* check (expected `done 8/8 Idle`, **no** watchdog — a trip here would be a false abort); mid-stream abort; admin shutdown. Do **not** schedule a "parked-head trip" step: the stall and under-speed interventions are demonstrated in the fake harness only, and the live no-motion trip check is retired.
+

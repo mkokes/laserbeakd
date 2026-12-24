@@ -18,11 +18,36 @@ MAX_QUEUED_MOTION_S = 30.0
 
 # LBK-32: the in-wait deadline extension used to trigger on ANY position delta, so a head
 # that merely ticked (or crept) held the ok-wait — and the beam — open forever. Motion is
-# now positive evidence only when the head advances at least this rate: 0.5 mm/s =
-# 30 mm/min, half the schema-default slowest feed (60 mm/min) and 3x the hard
-# `min_feed_mm_per_min` floor (10 mm/min). A head creeping slower (the live T1 Pro clamps
-# `F0.001` to `FS 1.0` and crawls ~0.35 mm/s) is not making progress and is treated as
-# no-motion, exactly like a parked head.
+# now positive evidence only when the head advances by at least MIN_PROGRESS_DISPLACEMENT_MM
+# and at a sufficient rate.
+#
+# LBK-40: that rate is RELATIVE TO THE JOB'S OWN COMMANDED MOTION, not a fixed floor. A
+# fixed 0.5 mm/s could not tell the two cases apart: a legitimate slow preset (F10..F27 =
+# 0.167..0.45 mm/s, honoured as requested since LBK-34) moves slower than the floor by
+# design, while the T1 Pro fork clamping `F0.001` to `FS 1.0` and crawling ~0.36 mm/s is
+# far FASTER than the feed the job actually asked for. The expected rate of the motion
+# being waited on is known from the streamer's MotionModel (the slowest laser-mode feed
+# among the motion still queued, falling back to the modal F of the in-flight G1, / 60);
+# the head is progressing when its observed rate is at least PROGRESS_FEED_FRACTION of that
+# expected rate (with the LBK-32 jitter tolerance), clamped:
+#
+#   required_mm_s = max(MIN_PROGRESS_RATE_FLOOR_MM_S,
+#                       min(MIN_PROGRESS_RATE_MM_S, commanded_feed_mm_s * 0.5))
+#
+# The ceiling (0.5 mm/s) keeps today's threshold for fast jobs — the relative rule only
+# ever LOWERS the bar for a slow feed, never raises it above the old floor. The floor
+# (0.05 mm/s = 3 mm/min) means an absurdly slow command (F0.001 -> ~1.7e-5 mm/s) is
+# satisfied by any real movement — the MIN_PROGRESS_DISPLACEMENT_MM ("moved at all")
+# test — while a head that is far SLOWER than commanded (commanded F300 = 5 mm/s,
+# observed 0.3 mm/s) still fails the rate test and the no-motion timer runs.
+PROGRESS_FEED_FRACTION = 0.5
+# Lowest required rate (mm/s): 0.05 mm/s = 3 mm/min. Below this a head is effectively
+# stationary (a 1 mm move would take > 20 s), so it counts as no-motion even when the
+# command was F0.001 — while the fork's clamped 0.363 mm/s move is far above it.
+MIN_PROGRESS_RATE_FLOOR_MM_S = 0.05
+# Ceiling on the required rate, and the fallback when the commanded feed is unknown (no
+# MotionModel, or no F commanded yet): 0.5 mm/s = 30 mm/min, half the schema-default
+# slowest feed (60 mm/min) and 3x the hard `min_feed_mm_per_min` floor.
 MIN_PROGRESS_RATE_MM_S = 0.5
 # The reported position is quantised to 0.001 mm: a move below a few counts is noise, and
 # the measured rate gets a little slack for poll jitter / rounding around the threshold.
@@ -30,8 +55,9 @@ MIN_PROGRESS_DISPLACEMENT_MM = 0.005
 PROGRESS_RATE_TOLERANCE = 0.9
 # LBK-35: when the status report carries no position field at all (e.g. GRBL `$10` position
 # bits off, or a fork that omits it) motion is UNKNOWN — never "not moving". The reported
-# feed is then the only evidence: a feed at or above the profile floor (10 mm/min) counts
-# as motion, while a zero / below-floor feed (parked head) still lets the rule trip.
+# feed is then the only evidence, compared against the same relative threshold (or this
+# absolute floor, 10 mm/min, when the commanded feed is unknown): a zero feed (parked
+# head) still lets the rule trip.
 MIN_PROGRESS_FEED_MM_PER_MIN = 10.0
 # LBK-32: hard cap (seconds) on the TOTAL time the in-wait motion evidence can add to an
 # ok-wait. The base wait is bounded by MAX_QUEUED_MOTION_S; this bounds the rest, so a
@@ -192,52 +218,118 @@ def _distance(a: tuple[float, ...], b: tuple[float, ...]) -> float:
     return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(n)))
 
 
-class HeadProgress:
-    """Meaningful-progress tracker for a beam-on head (LBK-32).
+def required_rate_mm_s(
+    expected_rate_mm_s: float | None = None,
+    fallback_mm_s: float = MIN_PROGRESS_RATE_MM_S,
+    *,
+    floor_mm_s: float = MIN_PROGRESS_RATE_FLOOR_MM_S,
+) -> float:
+    """Minimum head speed (mm/s) that counts as progress (LBK-40).
 
-    A sample is positive evidence of motion only when the head has advanced at least
-    `min_rate_mm_s` since the last progress anchor (and by more than the report's
-    0.001 mm quantisation). A single tick, an oscillation around a corner, or a crawl
-    below the rate is NOT progress — the caller's no-motion timer keeps running.
+    `max(floor_mm_s, min(0.5, expected_rate_mm_s * 0.5))` where `expected_rate_mm_s` is
+    the speed of the motion being waited on (commanded feed / 60). The 0.5 mm/s ceiling
+    keeps the LBK-32 bar for fast jobs (the relative rule only lowers it for a slow
+    feed); the 0.05 mm/s floor (the default for position-derived rates) makes a head
+    moving slower than that — effectively stationary — count as no-motion even for an
+    F0.001 command. The feed-only evidence of a board with no position field passes
+    `floor_mm_s=0.0`: there the reported feed is a ratio heuristic, so any reported feed
+    at least half the commanded one counts. The absolute `fallback_mm_s` applies only
+    when the expected rate is unknown (no MotionModel, or no feed commanded yet).
+    """
+    if expected_rate_mm_s is not None and expected_rate_mm_s > 0:
+        scaled = float(expected_rate_mm_s) * PROGRESS_FEED_FRACTION
+        return max(float(floor_mm_s), min(MIN_PROGRESS_RATE_MM_S, scaled))
+    return float(fallback_mm_s)
+
+
+class HeadProgress:
+    """Meaningful-progress tracker for a beam-on head (LBK-32 / LBK-40).
+
+    A sample is positive evidence of motion only when the head has advanced by more than
+    the report's 0.001 mm quantisation (`MIN_PROGRESS_DISPLACEMENT_MM`, the "moved at
+    all" epsilon) AND at a rate that is at least `PROGRESS_FEED_FRACTION` of the expected
+    rate of the motion being waited on (the job's own commanded feed / 60). A single
+    tick, an oscillation around a corner, or a head far slower than commanded is NOT
+    progress — the caller's no-motion timer keeps running.
+
+    Without an expected rate (no MotionModel, or no feed commanded yet) the absolute
+    `min_rate_mm_s` fallback applies.
     """
 
-    def __init__(self, min_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S) -> None:
+    def __init__(
+        self,
+        min_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
+        expected_rate_mm_s: float | None = None,
+    ) -> None:
         self.min_rate_mm_s = float(min_rate_mm_s)
+        self.expected_rate_mm_s = None if expected_rate_mm_s is None else float(expected_rate_mm_s)
         self.anchor_pos: tuple[float, ...] | None = None
         self.anchor_at: float | None = None
+        # last sample's measured rate / required rate (diagnostics, watchdog audit)
+        self.last_rate_mm_s: float | None = None
+        self.last_required_rate_mm_s: float | None = None
 
-    def note(self, pos: tuple[float, ...] | None, now: float) -> bool:
+    def required_rate_mm_s(self, expected_rate_mm_s: float | None = None) -> float:
+        """Required rate for the next sample (instance expected rate by default)."""
+        expected = self.expected_rate_mm_s if expected_rate_mm_s is None else expected_rate_mm_s
+        return required_rate_mm_s(expected, self.min_rate_mm_s)
+
+    def note(
+        self,
+        pos: tuple[float, ...] | None,
+        now: float,
+        expected_rate_mm_s: float | None = None,
+    ) -> bool:
         """Feed one position sample; True only for meaningful progress."""
         if pos is None:
             return False
         if self.anchor_pos is None or self.anchor_at is None:
             # first sample is the baseline, not evidence of motion on its own
             self.anchor_pos, self.anchor_at = pos, now
+            self.last_rate_mm_s = None
+            self.last_required_rate_mm_s = None
             return False
         dt = now - self.anchor_at
         if dt <= 0:
             return False
         d = _distance(self.anchor_pos, pos)
+        required = self.required_rate_mm_s(expected_rate_mm_s)
+        self.last_rate_mm_s = d / dt
+        self.last_required_rate_mm_s = required * PROGRESS_RATE_TOLERANCE
         if d < MIN_PROGRESS_DISPLACEMENT_MM:
             return False
-        if d / dt < self.min_rate_mm_s * PROGRESS_RATE_TOLERANCE:
+        if d / dt < self.last_required_rate_mm_s:
             return False
         self.anchor_pos, self.anchor_at = pos, now
         return True
 
 
-def status_shows_motion(st: dict[str, Any], progress: HeadProgress, now: float) -> bool:
+def status_shows_motion(
+    st: dict[str, Any],
+    progress: HeadProgress,
+    now: float,
+    expected_rate_mm_s: float | None = None,
+) -> bool:
     """True when one parsed status sample is positive evidence of head motion.
 
     LBK-32: with a position field, only meaningful progress counts (HeadProgress).
     LBK-35: without a position field the sample is *unknown*, not "not moving": the
     reported feed is used as the available evidence (a parked head reports feed 0).
+    LBK-40: both tests are relative to the expected rate of the motion being waited on
+    when it is known; the reported feed (mm/min -> mm/s) is compared the same way.
     """
     pos = status_position(st)
     if pos is None:
         feed = status_feed_mm_per_min(st)
-        return feed is not None and feed >= MIN_PROGRESS_FEED_MM_PER_MIN
-    return progress.note(pos, now)
+        if feed is None:
+            return False
+        # feed-only evidence: a ratio heuristic (no position to measure a rate from), so
+        # no floor — any reported feed at least half the commanded one counts
+        required = required_rate_mm_s(
+            expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
+        )
+        return feed / 60.0 >= required
+    return progress.note(pos, now, expected_rate_mm_s=expected_rate_mm_s)
 
 
 def classify_line(line: str) -> tuple[str, str]:
@@ -518,6 +610,15 @@ class MotionModel:
         self.max_queued_s = min(float(max_queued_s), MAX_QUEUED_MOTION_S)
         self.backlog_s = 0.0
         self._at = time.monotonic()
+        # LBK-40: uncapped total commanded motion time (s) of everything noted since the
+        # last reset — sizes the sync-wait extension cap so a long slow line is not
+        # truncated while its head is really advancing (see job_motion_time_s).
+        self.total_motion_s = 0.0
+        # LBK-40: slowest laser-mode (G1) feed among the motion still queued. The motion a
+        # wait is draining is what the head is executing: a fast `F` line after a slow one
+        # must not demand fast motion from the slow segments still in the planner. Cleared
+        # when the backlog drains (`_drain`) or on reset.
+        self._queued_min_feed: float | None = None
         self.pos: tuple[float, float] = (0.0, 0.0)
         self.feed_mm_per_min: float | None = None
         self.motion_mode = "G0"  # GRBL's power-on modal state
@@ -529,16 +630,38 @@ class MotionModel:
         if dt > 0:
             self.backlog_s = max(0.0, self.backlog_s - dt)
         self._at = now
+        if self.backlog_s <= 0.0:
+            self._queued_min_feed = None
 
     def remaining(self, now: float | None = None) -> float:
         """Estimated queued motion still to execute (seconds, capped)."""
         self._drain(time.monotonic() if now is None else now)
         return min(self.backlog_s, self.max_queued_s)
 
+    def expected_feed_mm_per_min(self) -> float | None:
+        """Expected feed (mm/min) of the motion a wait is draining (LBK-40).
+
+        The slowest laser-mode (G1) feed among the motion still queued, so the yardstick
+        follows the segments the head is actually executing (a fast `F` line sent while a
+        slow segment is still in the planner does not demand fast motion). When nothing is
+        queued yet it falls back to the modal `F` of the in-flight G1. None when there is
+        no commanded feed to compare against — G1 with no `F` word yet, or a lone G0: the
+        reported `FS` of a rapid is the modal feed setting rather than the rapid rate, so
+        demanding rapid speed there would misjudge a healthy head, and the caller's
+        absolute fallback rate covers it.
+        """
+        if self._queued_min_feed is not None:
+            return self._queued_min_feed
+        if self.motion_mode == "G0":
+            return None
+        return self.feed_mm_per_min
+
     def reset(self) -> None:
         """Soft reset / homing: planner emptied, GRBL modal state back to defaults."""
         self.backlog_s = 0.0
         self._at = time.monotonic()
+        self.total_motion_s = 0.0
+        self._queued_min_feed = None
         self.pos = (0.0, 0.0)
         self.feed_mm_per_min = None
         self.motion_mode = "G0"
@@ -607,7 +730,15 @@ class MotionModel:
             else:
                 feed = self.feed_mm_per_min or 0.0
             if dist > 0 and feed > 0:
-                self.backlog_s = min(self.max_queued_s, self.backlog_s + dist * 60.0 / feed)
+                seg_s = dist * 60.0 / feed
+                self.total_motion_s += seg_s
+                self.backlog_s = min(self.max_queued_s, self.backlog_s + seg_s)
+                if self.motion_mode == "G1":
+                    self._queued_min_feed = (
+                        feed
+                        if self._queued_min_feed is None
+                        else min(self._queued_min_feed, feed)
+                    )
         return sync
 
 
@@ -657,6 +788,21 @@ class GrblStreamer:
         self._reset_at: float | None = None
 
     # --- low level ---
+    def expected_rate_mm_s(self) -> float | None:
+        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40).
+
+        The modal feed of the motion most recently queued (MotionModel) converted to
+        mm/s; the progress rule is relative to it, so a legitimate slow job is measured
+        against its own commanded feed and a creep is judged against the feed it was
+        told to run at. None when there is no motion model or no feed is known yet.
+        """
+        if self.motion is None:
+            return None
+        feed = self.motion.expected_feed_mm_per_min()
+        if feed is None or feed <= 0:
+            return None
+        return feed / 60.0
+
     def _write(self, data: bytes) -> None:
         self.conn.write(data)
         self.conn.flush()
@@ -686,7 +832,10 @@ class GrblStreamer:
         instead of waiting out the ok-timeout. The deadline is extended only on
         *meaningful* motion evidence (LBK-32: the head advances at least
         `min_progress_mm_s` since the last progress anchor — a tick or a crawl does not
-        count) and never past `max_sync_extension_s` of total extension, so a slow job is
+        count; LBK-40: the required rate is `PROGRESS_FEED_FRACTION` of the expected
+        rate of the motion being waited on, i.e. the job's own commanded feed / 60, with
+        the absolute `min_progress_mm_s` only as a fallback when that feed is unknown)
+        and never past `max_sync_extension_s` of total extension, so a slow job is
         not cut off but a silent, parked or creeping board still times out within the
         bound. An abort clamp never extends it.
         """
@@ -694,6 +843,9 @@ class GrblStreamer:
         if not line:
             return {"line": line, "ok": True, "status": "blank", "messages": []}
         now = time.monotonic()
+        # LBK-40 / D4-7: the malformed-status streak is per wait — three isolated garbled
+        # reports spread across three different waits are not "three in a row"
+        self._malformed_run = 0
         sync = self.motion is not None and self.motion.note(line, now)
         extra = 0.0
         if sync and allow_sync_wait:
@@ -756,7 +908,10 @@ class GrblStreamer:
                 self._malformed_run = 0
                 self.last_status = st
                 now = time.monotonic()
-                if status_shows_motion(st, tracker, now) and not clamped and poll_s > 0.0:
+                # LBK-40: judge progress against the feed this wait is draining for
+                if status_shows_motion(
+                    st, tracker, now, expected_rate_mm_s=self.expected_rate_mm_s()
+                ) and not clamped and poll_s > 0.0:
                     # meaningful motion: the planner is really executing, so a legitimate
                     # slow move may outlast the queued-motion budget — capped in total by
                     # hard_deadline (LBK-32)
@@ -809,6 +964,7 @@ class GrblStreamer:
                 except (TypeError, ValueError):
                     self.malformed_status += 1
                     continue
+                self._malformed_run = 0
                 self.last_status = st
                 return st
         raise GrblTimeout(f"no status report within {self.timeout}s")
