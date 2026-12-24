@@ -1,0 +1,44 @@
+{
+  "ports": [
+    {
+      "device": "COM3",
+      "vid": null,
+      "pid": null,
+      "description": "Standard Serial over Bluetooth link (COM3)",
+      "serial_number": null,
+      "hwid": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&00010792_PID&0001\\7&71143DA&0&C464E38A71AC_C00000000",
+      "machine_ids": [],
+      "ambiguous": false
+    },
+    {
+      "device": "COM6",
+      "vid": null,
+      "pid": null,
+      "description": "Standard Serial over Bluetooth link (COM6)",
+      "serial_number": null,
+      "hwid": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&71143DA&0&000000000000_00000000",
+      "machine_ids": [],
+      "ambiguous": false
+    },
+    {
+      "device": "COM4",
+      "vid": null,
+      "pid": null,
+      "description": "Standard Serial over Bluetooth link (COM4)",
+      "serial_number": null,
+      "hwid": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&71143DA&0&000000000000_00000001",
+      "machine_ids": [],
+      "ambiguous": false
+    },
+    {
+      "device": "COM5",
+      "vid": null,
+      "pid": null,
+      "description": "Standard Serial over Bluetooth link (COM5)",
+      "serial_number": null,
+      "hwid": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\\7&71143DA&0&10238179FC5B_C00000000",
+      "machine_ids": [],
+      "ambiguous": false
+    }
+  ]
+}

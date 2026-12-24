@@ -1,0 +1,117 @@
+{
+  "probe_while_attached": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused on 'COM8': the daemon owns that port; detach first",
+    "data": null,
+    "elapsed_s": 0.001
+  },
+  "status_after_probe_attached": {
+    "attached": true,
+    "homed": true,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    }
+  },
+  "probe_while_streaming": {
+    "method": "probe",
+    "ok": false,
+    "code": -32003,
+    "error": "probe refused while a job is running: it can issue a Ctrl-X soft reset",
+    "data": null,
+    "elapsed_s": 0.001,
+    "at_t": 4.505,
+    "homed_after": true,
+    "attached_after": true
+  },
+  "status_after_attached": {
+    "attached": true,
+    "port": "COM8",
+    "homed": false,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "Ov": "100,100,100"
+      }
+    }
+  },
+  "status_after_home": {
+    "state": "idle",
+    "attached": true,
+    "homed": true,
+    "machine_status": {
+      "state": "Idle",
+      "wpos": null,
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {}
+    },
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ]
+  },
+  "attach": {
+    "method": "attach",
+    "ok": true,
+    "result": {
+      "port": "COM8",
+      "baud": 115200,
+      "attached": true
+    },
+    "elapsed_s": 1.609
+  },
+  "home": {
+    "method": "home",
+    "ok": true,
+    "result": {
+      "homed": true
+    },
+    "elapsed_s": 1.778
+  },
+  "probe_audit_results": {
+    "soft_reset": 1,
+    "denied:attached": 1,
+    "denied:busy": 1
+  }
+}

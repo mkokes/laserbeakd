@@ -21,6 +21,16 @@ hardware)".
 
 The re-verification narrative is in [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke re-verification (LBK-9, LBK-18..21)".
 
+**Delta-2 audit re-verification pass (2026-12-23 17:54–18:04, HEAD `589a780` on `fix/delta2-audit`, fixes LBK-26..31):**
+
+| Path | What it is |
+|---|---|
+| `20261223-175602-lbk9-square-10mm/` | Burn job, same outline/envelope: **13/13 ok**, `end_state Idle`, `duration_s 10.293`, no watchdog; 35 in-wait `?` status updates (0.2 s) while the trailing `M5` wait ran 8.089 s. |
+| `20261223-175718-lbk9-parked-head/` | LBK-27 QA fixture (hand-written G-code, 8 lines, S150, `G1 F0.001` 1 mm). The head crawled (~0.35 mm/s) instead of parking, the guard did not trip, and the CH340 dropped off the USB bus at 3.9 s → job `end_state Error`. See LBK-9-F6 / LBK-9-F7. |
+| `diagnostics/reverify-589a780/` | `probe_fresh.json`, `probe_refusals.json` (denied:attached / denied:busy), `burn_timeline.json` (ack timeline + in-wait status samples), `parked_head.json`, `hardware_disconnect.json` + PnP/event/USB census, `shutdown_rpc.json`, `shutdown_http.json`, `audit-verify.json` (94 records, 38 new seq 57→94), `lbk26_28_checks.json`, `run_log.json`, daemon stdout/stderr (all stderr empty). |
+
+Narrative: [`../qa-report.md`](../qa-report.md), section "Live T1 Pro Smoke — delta-2 audit fixes (fix/delta2-audit @ 589a780)".
+
 Each job folder holds `evidence.log` (every line written to GRBL with its `ok`/error and the
 daemon's end-of-job record), `result.json` (prepare-time fields + runtime outcome), `preview.png`,
 `job.gcode` and `input.svg`. `result.json gcode_sha256` equals the sha256 of the committed

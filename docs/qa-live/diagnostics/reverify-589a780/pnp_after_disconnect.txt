@@ -1,0 +1,37 @@
+=== CH340 / COM device (all, incl. non-present) ===
+
+
+Status       : Unknown
+Class        : Ports
+FriendlyName : USB-SERIAL CH340 (COM7)
+InstanceId   : USB\VID_1A86&PID_7523\5&323A54A6&0&8
+Present      : False
+Problem      : CM_PROB_PHANTOM
+
+Status       : Unknown
+Class        : Ports
+FriendlyName : USB-SERIAL CH340 (COM8)
+InstanceId   : USB\VID_1A86&PID_7523\6&2E2C9D12&0&2
+Present      : False
+Problem      : CM_PROB_PHANTOM
+
+
+
+=== COM ports present ===
+
+Status FriendlyName                               InstanceId                                                           
+------ ------------                               ----------                                                           
+OK     Standard Serial over Bluetooth link (COM3) BTHENUM\{00001101-0000-1000-8000-00805F9B34FB}_VID&00010792_PID&00...
+OK     Standard Serial over Bluetooth link (COM6) BTHENUM\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\7&711...
+OK     Standard Serial over Bluetooth link (COM4) BTHENUM\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\7&711...
+OK     Standard Serial over Bluetooth link (COM5) BTHENUM\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0002\7&711...
+
+
+=== Last arrival / removal of USB serial devices ===
+USB\VID_1A86&PID_7523\5&323A54A6&0&8  DEVPKEY_Device_LastArrivalDate = 12/21/2026 10:18:32 AM
+USB\VID_1A86&PID_7523\5&323A54A6&0&8  DEVPKEY_Device_LastRemovalDate = 12/21/2026 11:34:16 AM
+USB\VID_1A86&PID_7523\5&323A54A6&0&8  DEVPKEY_Device_ProblemCode = 
+USB\VID_1A86&PID_7523\6&2E2C9D12&0&2  DEVPKEY_Device_LastArrivalDate = 12/23/2026 4:19:49 PM
+USB\VID_1A86&PID_7523\6&2E2C9D12&0&2  DEVPKEY_Device_LastRemovalDate = 12/23/2026 5:57:26 PM
+USB\VID_1A86&PID_7523\6&2E2C9D12&0&2  DEVPKEY_Device_ProblemCode = 
+=== System events (last 25 min): USB / serial / driver ===

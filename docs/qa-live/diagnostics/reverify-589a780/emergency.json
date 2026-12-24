@@ -1,0 +1,234 @@
+{
+  "emergency_abort": {
+    "status_before": {
+      "method": "get_status",
+      "ok": true,
+      "result": {
+        "state": "error",
+        "machine_id": "hanboost-t1-pro",
+        "port": "COM8",
+        "attached": true,
+        "homed": true,
+        "machine_status": {
+          "state": "Run",
+          "wpos": null,
+          "mpos": [
+            23.326,
+            22.501,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            150.0
+          ],
+          "feed": 0.0,
+          "spindle": 150.0,
+          "fields": {
+            "WCO": "0.000,0.000,0.000"
+          }
+        },
+        "wpos": null,
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ],
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "job_id": "20261223-175718-lbk9-parked-head",
+        "lines_done": 7,
+        "lines_total": 8,
+        "percent": 87.5,
+        "job_state": "error",
+        "current_job": {
+          "job_id": "20261223-175718-lbk9-parked-head",
+          "state": "error",
+          "lines_done": 7,
+          "lines_total": 8,
+          "percent": 87.5,
+          "errors": [
+            "serial error: GetOverlappedResult failed (PermissionError(13, 'Access is denied.', None, 5))"
+          ],
+          "end_state": "Error"
+        },
+        "last_job": {
+          "job_id": "20261223-175718-lbk9-parked-head",
+          "state": "error",
+          "end_state": "Error",
+          "lines_ok": 7,
+          "lines_total": 8,
+          "errors": [
+            "serial error: GetOverlappedResult failed (PermissionError(13, 'Access is denied.', None, 5))"
+          ],
+          "duration_s": 3.898
+        },
+        "session_id": "5f0dbcc07060",
+        "session_level": "read"
+      },
+      "elapsed_s": 0.001
+    },
+    "abort": {
+      "method": "abort",
+      "ok": true,
+      "result": {
+        "aborted": true,
+        "was_streaming": false
+      },
+      "elapsed_s": 0.001
+    },
+    "after": [
+      {
+        "t": 0.1,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.2,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.3,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.4,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.5,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.6,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.7,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.8,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 0.9,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      },
+      {
+        "t": 1.0,
+        "daemon_state": "error",
+        "homed": false,
+        "ms": "Run",
+        "fs": [
+          0.0,
+          150.0
+        ],
+        "mpos": [
+          23.326,
+          22.501,
+          0.0
+        ]
+      }
+    ]
+  }
+}

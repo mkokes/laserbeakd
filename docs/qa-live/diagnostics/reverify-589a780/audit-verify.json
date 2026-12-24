@@ -1,0 +1,475 @@
+{
+  "verify": {
+    "ok": true,
+    "msg": "ok"
+  },
+  "total_records": 94,
+  "first_seq": 1,
+  "last_seq": 94,
+  "last_hash": "733c1f6419d4e762920831ea04e48f4ec4acfa593324b856f29e193cb4931782",
+  "audit_sha256": "3e2aa1aef9cc7c33a83e34b21a36b836ce0326da9ce1eb2daf4fde8e84edb2c3",
+  "audit_bytes": 31298,
+  "new_records_count": 38,
+  "new_seq_range": [
+    57,
+    94
+  ],
+  "action_counts_total": {
+    "grant_access": 25,
+    "attach": 4,
+    "home": 8,
+    "prepare_job": 5,
+    "frame": 6,
+    "arm_job": 8,
+    "mint_grant": 9,
+    "send": 7,
+    "intervene": 1,
+    "use_machine": 1,
+    "abort": 4,
+    "shutdown": 13,
+    "probe": 3
+  },
+  "action_counts_new": {
+    "probe": 3,
+    "grant_access": 9,
+    "attach": 1,
+    "home": 2,
+    "prepare_job": 1,
+    "frame": 2,
+    "mint_grant": 4,
+    "send": 2,
+    "arm_job": 2,
+    "abort": 1,
+    "shutdown": 11
+  },
+  "result_counts_new": {
+    "soft_reset": 1,
+    "ok": 19,
+    "denied:attached": 1,
+    "{'job_id': '20261223-175602-lbk9-square-10mm'}": 1,
+    "started": 2,
+    "denied:busy": 1,
+    "denied:admin": 6,
+    "denied:facade": 5,
+    "denied:level": 2
+  },
+  "new_records": [
+    {
+      "seq": 57,
+      "ts": 1798070127.762,
+      "actor": "rpc",
+      "action": "probe",
+      "args": {
+        "banner_source": "soft_reset",
+        "baud": 115200,
+        "port": "COM8",
+        "reset_used": true,
+        "settle_s": 1.5,
+        "timeout_s": 2.0
+      },
+      "result": "soft_reset"
+    },
+    {
+      "seq": 58,
+      "ts": 1798070127.932,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "436234d0f61d",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 59,
+      "ts": 1798070129.554,
+      "actor": "rpc",
+      "action": "attach",
+      "args": {
+        "port": "COM8"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 60,
+      "ts": 1798070131.341,
+      "actor": "rpc",
+      "action": "home",
+      "args": {},
+      "result": "ok"
+    },
+    {
+      "seq": 61,
+      "ts": 1798070131.349,
+      "actor": "rpc",
+      "action": "probe",
+      "args": {
+        "port": "COM8"
+      },
+      "result": "denied:attached"
+    },
+    {
+      "seq": 62,
+      "ts": 1798070149.114,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "505f21c87028",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 63,
+      "ts": 1798070162.332,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "5b5c2636f0d8",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 64,
+      "ts": 1798070162.379,
+      "actor": "rpc",
+      "action": "prepare_job",
+      "args": {
+        "source": "C:\\Users\\Marty\\AppData\\Local\\hermes\\profiles\\mantis\\cache\\scratch\\delta2-589a780\\lbk9-square-10mm.svg"
+      },
+      "result": {
+        "job_id": "20261223-175602-lbk9-square-10mm"
+      }
+    },
+    {
+      "seq": 65,
+      "ts": 1798070162.429,
+      "actor": "rpc",
+      "action": "frame",
+      "args": {
+        "job_id": "20261223-175602-lbk9-square-10mm"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 66,
+      "ts": 1798070196.522,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "d530c28309a9",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 67,
+      "ts": 1798070196.763,
+      "actor": "admin",
+      "action": "mint_grant",
+      "args": {
+        "kind": "send",
+        "scope": {
+          "job_id": "20261223-175602-lbk9-square-10mm",
+          "machine_id": "hanboost-t1-pro"
+        },
+        "ttl_s": 300.0
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 68,
+      "ts": 1798070196.779,
+      "actor": "rpc",
+      "action": "send",
+      "args": {
+        "job_id": "20261223-175602-lbk9-square-10mm"
+      },
+      "result": "started"
+    },
+    {
+      "seq": 69,
+      "ts": 1798070201.282,
+      "actor": "rpc",
+      "action": "probe",
+      "args": {
+        "port": "COM8"
+      },
+      "result": "denied:busy"
+    },
+    {
+      "seq": 70,
+      "ts": 1798070238.587,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "195cc81b11fc",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 71,
+      "ts": 1798070238.656,
+      "actor": "rpc",
+      "action": "frame",
+      "args": {
+        "job_id": "20261223-175718-lbk9-parked-head"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 72,
+      "ts": 1798070242.282,
+      "actor": "rpc",
+      "action": "arm_job",
+      "args": {
+        "job_id": "20261223-175718-lbk9-parked-head"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 73,
+      "ts": 1798070242.452,
+      "actor": "admin",
+      "action": "mint_grant",
+      "args": {
+        "kind": "send",
+        "scope": {
+          "job_id": "20261223-175718-lbk9-parked-head",
+          "machine_id": "hanboost-t1-pro"
+        },
+        "ttl_s": 300.0
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 74,
+      "ts": 1798070242.467,
+      "actor": "rpc",
+      "action": "send",
+      "args": {
+        "job_id": "20261223-175718-lbk9-parked-head"
+      },
+      "result": "started"
+    },
+    {
+      "seq": 75,
+      "ts": 1798070259.572,
+      "actor": "rpc",
+      "action": "abort",
+      "args": {},
+      "result": "ok"
+    },
+    {
+      "seq": 76,
+      "ts": 1798070281.414,
+      "actor": "admin",
+      "action": "shutdown",
+      "args": {
+        "session_id": "3d7a05c376f4",
+        "was_streaming": false
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 77,
+      "ts": 1798070448.528,
+      "actor": "rpc",
+      "action": "shutdown",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 78,
+      "ts": 1798070448.734,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "5bf6a72b0ed1",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 79,
+      "ts": 1798070448.748,
+      "actor": "rpc",
+      "action": "shutdown",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 80,
+      "ts": 1798070448.77,
+      "actor": "admin",
+      "action": "shutdown",
+      "args": {
+        "session_id": "674085f4faf0",
+        "was_streaming": false
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 81,
+      "ts": 1798070472.522,
+      "actor": "http",
+      "action": "shutdown",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:facade"
+    },
+    {
+      "seq": 82,
+      "ts": 1798070472.537,
+      "actor": "http",
+      "action": "grant_access",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:facade"
+    },
+    {
+      "seq": 83,
+      "ts": 1798070472.539,
+      "actor": "http",
+      "action": "mint_grant",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:facade"
+    },
+    {
+      "seq": 84,
+      "ts": 1798070472.54,
+      "actor": "http",
+      "action": "arm_job",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:facade"
+    },
+    {
+      "seq": 85,
+      "ts": 1798070472.553,
+      "actor": "http",
+      "action": "home",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:level"
+    },
+    {
+      "seq": 86,
+      "ts": 1798070472.568,
+      "actor": "http",
+      "action": "shutdown",
+      "args": {
+        "facade": "http",
+        "level": "read"
+      },
+      "result": "denied:facade"
+    },
+    {
+      "seq": 87,
+      "ts": 1798070472.6,
+      "actor": "admin",
+      "action": "shutdown",
+      "args": {
+        "session_id": "4f790e6e3989",
+        "was_streaming": false
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 88,
+      "ts": 1798070485.113,
+      "actor": "rpc",
+      "action": "shutdown",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 89,
+      "ts": 1798070485.114,
+      "actor": "rpc",
+      "action": "grant_access",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 90,
+      "ts": 1798070485.115,
+      "actor": "rpc",
+      "action": "mint_grant",
+      "args": {
+        "level": "read"
+      },
+      "result": "denied:level"
+    },
+    {
+      "seq": 91,
+      "ts": 1798070485.289,
+      "actor": "admin",
+      "action": "grant_access",
+      "args": {
+        "from": "read",
+        "session_id": "e09f9d94e8db",
+        "to": "machine"
+      },
+      "result": "ok"
+    },
+    {
+      "seq": 92,
+      "ts": 1798070485.302,
+      "actor": "rpc",
+      "action": "shutdown",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 93,
+      "ts": 1798070485.304,
+      "actor": "rpc",
+      "action": "shutdown",
+      "args": {
+        "admin": false
+      },
+      "result": "denied:admin"
+    },
+    {
+      "seq": 94,
+      "ts": 1798070485.306,
+      "actor": "admin",
+      "action": "shutdown",
+      "args": {
+        "session_id": "05dc29d128d3",
+        "was_streaming": false
+      },
+      "result": "ok"
+    }
+  ]
+}

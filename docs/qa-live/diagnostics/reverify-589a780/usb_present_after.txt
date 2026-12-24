@@ -1,0 +1,33 @@
+=== USB devices present ===
+
+Status Class        FriendlyName                    InstanceId                                           
+------ -----        ------------                    ----------                                           
+OK     HIDClass     Logitech USB Input Device       USB\VID_046D&PID_C52B&MI_00\7&FFB6BD5&0&0000         
+OK     HIDClass     USB Input Device                USB\VID_046D&PID_C539&MI_00\7&13103BFC&0&0000        
+OK     HIDClass     USB Input Device                USB\VID_2F24&PID_00B7&IG_03\6&2028754C&1&03          
+OK     USB          G703 LIGHTSPEED                 USB\VID_046D&PID_C539\6&2E2C9D12&0&1                 
+OK     USB          Generic USB Hub                 USB\VID_05E3&PID_0610\6&2E2C9D12&0&4                 
+OK     USB          Generic SuperSpeed USB Hub      USB\VID_05E3&PID_0626\5&323A54A6&0&22                
+OK     HIDClass     USB Input Device                USB\VID_046D&PID_C539&MI_01\7&13103BFC&0&0001        
+OK     HIDClass     USB Input Device                USB\VID_1462&PID_7D25\A02021081203                   
+OK     HIDClass     USB Input Device                USB\VID_046D&PID_C539&MI_02\7&13103BFC&0&0002        
+OK     Bluetooth    Intel(R) Wireless Bluetooth(R)  USB\VID_8087&PID_0033\5&323A54A6&0&14                
+OK                  G703 LIGHTSPEED                 USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT00
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT01
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT02
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT03
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT04
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT05
+OK                  LIGHTSPEED Receiver             USB\VID_046D&PID_C539&LAMPARRAY\7&13103BFC&0&1_SLOT06
+OK     USB          Generic USB Hub                 USB\VID_05E3&PID_0610\5&323A54A6&0&7                 
+OK     USB          USB Composite Device            USB\VID_046D&PID_C52B\6&2E2C9D12&0&3                 
+OK     USB          USB Root Hub (USB 3.0)          USB\ROOT_HUB30\4&13C2F499&0&0                        
+OK     USB          Generic USB Hub                 USB\VID_05E3&PID_0608\5&323A54A6&0&5                 
+OK     USB          Generic USB Hub                 USB\VID_05E3&PID_0608\5&323A54A6&0&13                
+OK     XnaComposite Xbox 360 Controller for Windows USB\VID_2F24&PID_00B7\6B2D1E4C0000                   
+OK     USB          Generic SuperSpeed USB Hub      USB\VID_05E3&PID_0626\6&26DCBC6F&0&4                 
+OK     HIDClass     USB Input Device                USB\VID_046D&PID_C52B&MI_02\7&FFB6BD5&0&0002         
+OK     HIDClass     USB Input Device                USB\VID_046D&PID_C52B&MI_01\7&FFB6BD5&0&0001         
+
+
+=== any problem devices ===
