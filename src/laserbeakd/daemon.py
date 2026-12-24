@@ -1376,6 +1376,9 @@ class Daemon:
             # actual feeds (floored by the profile bed traversal, ceilinged absolutely),
             # so a legitimate job slower than min_feed_mm_per_min is not timed out.
             if self._streamer is not None and self._streamer.motion is not None:
+                # LBK-48 / D6-3: reset MotionModel at job start so a previous job's tail
+                # cannot carry over into the new job's FIFO or modal state.
+                self._streamer.motion.reset()
                 self._streamer.motion.max_queued_s = queued_motion_budget_s(profile, lines)
                 # LBK-40 / D4-2 / LBK-43: the sync-wait extension cap scales with the job's
                 # own commanded motion so a long slow line is not truncated while the head

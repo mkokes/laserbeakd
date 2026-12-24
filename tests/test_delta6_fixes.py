@@ -782,3 +782,90 @@ def test_flat_wait_for_a_line_with_no_queued_motion_is_unchanged():
     elapsed = time.monotonic() - t0
     assert elapsed < 0.6
     assert seen == [] and b"?" not in b"".join(conn.written)
+
+
+# --------------------------------------------------------------------------- #
+# LBK-48 / D6-3..D6-8: FIFO/backlog accounting, job reset, per-job budget, fake
+# --------------------------------------------------------------------------- #
+def test_fifo_not_cleared_when_capped_backlog_reaches_zero():
+    # D6-3 / rev probe P4: a 108 s F30 block saturates backlog_s at 30 s, so at t=31
+    # backlog_s drains to 0 while 77 s of the F30 block is still executing. The FIFO
+    # must NOT be cleared prematurely or fall back to a later modal F100.
+    m = MotionModel(rapid_feed_mm_per_min=1000.0, max_queued_s=30.0)
+    m.note("G1 F30", 0.0)
+    m.note("G1 X54.000 Y0.000", 0.0)  # 54 mm at F30 = 108 s; backlog capped to 30 s
+    assert m.backlog_s == pytest.approx(30.0)
+    m.note("G1 F100", 31.0)
+    assert m.backlog_s == 0.0
+    assert m.expected_feed_mm_per_min(31.0) == 30.0
+
+
+def test_rpc_send_resets_motion_model_between_jobs(tmp_path):
+    # D6-3: a new job via rpc_send resets MotionModel so a leftover FIFO tail from a
+    # previous job cannot carry over.
+    h = Harness(tmp_path, stream_timeout=0.3, watchdog_interval=0.05)
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    # Seed stale state in MotionModel as if a previous job left an un-drained tail
+    d._streamer.motion.note("G1 F10")
+    d._streamer.motion.note("G1 X50.000 Y0.000")
+    assert len(d._streamer.motion._queued_segments) == 1
+
+    job = h.make_job(gcode="G21\nG90\nM5\nG0 X1.000 Y1.000\nM5\n", slug="clean")
+    d.handle(s, "arm_job", {"job_id": job.job_id})
+    token = h.mint("send", {"job_id": job.job_id})
+    d.handle(s, "send", {"job_id": job.job_id, "token": token})
+    assert d.wait_for_job(timeout=10) is True
+    assert d._last_job["state"] == "done"
+    assert len(d._streamer.motion._queued_segments) == 0
+
+
+def test_per_job_extension_budget_is_cumulative_across_waits():
+    # D6-5: max_sync_extension_s is a per-job cumulative budget across waits, not
+    # multiplied by N lines; apply_sync_extension_cap resets it for the next job.
+    conn = MovingFake(
+        boot_noise=[], laser_sync=True, run_spindle=150, run_feed=60,
+        advance_mm_per_s=1.0, planner_time_scale=100.0,
+    )
+    s = GrblStreamer(
+        conn, timeout=0.1, max_queued_motion_s=0.1, sync_margin_s=0.05,
+        sync_poll_s=0.02, max_sync_extension_s=0.3,
+    )
+    conn.reset_input_buffer()
+    s.send_line("M5")
+    s.send_line("G1 F60")
+    s.send_line("G1 X5.000 Y0.000")
+    with pytest.raises(GrblTimeout):
+        s.send_line("M5", status_observer=lambda st: None)
+    assert s._job_extension_used_s >= 0.2
+
+    # Second extended wait on the same job has almost no budget left
+    s.send_line("G1 X10.000 Y0.000")
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s.send_line("M5", status_observer=lambda st: None)
+    elapsed2 = time.monotonic() - t0
+    assert elapsed2 < 0.35, f"second wait exceeded remaining job budget: {elapsed2:.2f}s"
+
+    # New job resets the cumulative budget
+    s.apply_sync_extension_cap(0.3)
+    assert s._job_extension_used_s == 0.0
+
+
+def test_fake_planner_blocks_withholds_at_capacity_and_syncs_via_blocks():
+    # D6-6: FakeGrblSerial(planner_blocks=16) withholds on the 16th buffered block
+    # (15 queued + 1 executing) and sync waits on the unified _blocks model.
+    conn = FakeGrblSerial(
+        boot_noise=[], banner="", laser_sync=True, planner_blocks=16, planner_time_scale=1.0,
+    )
+    conn.reset_input_buffer()
+    conn.write(b"M3 S150\nG1 F60\n")
+    assert conn.readline() == b"ok\n"
+    assert conn.readline() == b"ok\n"
+    for i in range(1, 16):
+        conn.write(f"G1 X{float(i):.1f} Y0.0\n".encode("ascii"))
+        assert conn.readline() == b"ok\n", f"block {i} should fit in 16-block planner"
+    conn.write(b"G1 X16.0 Y0.0\n")
+    assert conn.readline() == b"", "16th block should withhold ok until head drains"

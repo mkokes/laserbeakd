@@ -151,11 +151,11 @@ motion) sits well below it, so a healthy burn has real headroom.
 Motion means *meaningful progress*: the head must advance by more than the reported
 position quantisation (0.005 mm) at **half the speed the job commanded** for the motion
 being waited on — the feed of the segment the head is executing now, i.e. the head of the
-streamer's queued-motion FIFO, popped as each segment's own time elapses (the modal `F` of
-the in-flight G1 is the fallback) — clamped to `max(0.05, min(0.5, commanded_feed_mm_s *
-0.5))`. A slow segment queued *behind* a fast move therefore no longer lowers the bar for
-the fast move (nor for the rest of the drain window), and a slow pass followed by a fast
-one is judged against each pass's own feed.
+streamer's queued-motion FIFO, which advances by wall time on every status sample as well
+as on each outbound line (the modal `F` of the in-flight G1 is the fallback) — clamped to
+`max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`. A slow segment queued *behind* a fast
+move therefore no longer lowers the bar for the fast move, and a mixed-feed wait
+(fast→slow or slow→fast) is judged against each segment's own feed at judgment time.
 It is not a fixed floor: a legitimate slow preset (F10…F27, honoured as requested since
 LBK-34) is measured
 against its own feed and completes, while the 0.5 mm/s ceiling keeps the LBK-32 bar for
@@ -173,20 +173,23 @@ moving at that speed (both feeds are below the profile's `min_feed_mm_per_min` a
 already warned about at `prepare_job`; a board that clamps such a feed, like the T1 Pro
 fork at ~0.363 mm/s, is far above the floor and completes). A report with no
 position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
-than stationary: the reported feed is used instead (at least half the commanded feed, or
-10 mm/min when the commanded feed is unknown), so a job at a real feed still completes
-while a zero-feed head still trips; on such a board the rule is only a feed heuristic — a
-board that reports a non-zero feed while parked would not trip it. The wait may run past
-the ceiling only while the controller reports such progress, and the total extension is
-capped per job at `max(60 s, 2 x the job's own commanded motion time)` — derived fresh for
-every job from the configured base cap (60 s; the per-job value is never fed back in, so a
-large job does not raise the cap for a following one on the same attachment). A 54 mm line
-at F30 (108 s) is not truncated, yet a silent, parked, creeping or endlessly "advancing"
-board still times out within `stream_timeout` + 30 s + 1 s margin + that cap. The
-job-scaled cap is **not** applied to the feed-only evidence of a no-position board: that
-evidence is a ratio heuristic, not measured motion, so such a wait is bounded by the base
-cap alone — `stream_timeout` + 30 s + 1 s margin + 60 s ≈ 96 s even on a board that keeps
-reporting `FS:300` while parked on an F1 job.
+than stationary: the reported feed is used instead when plausible vs the commanded feed
+(`>= half the commanded feed` and `<= max(2x commanded feed, 0.05 mm/s)`, or `>= 10 mm/min`
+when the commanded feed is unknown), so an honest slow job still completes and keeps the
+job-scaled cap while a zero-feed head or an implausible parked report (e.g. `FS:300` on
+an `F1` job) still trips `laser_on_no_motion` at ~5 s; feed-only evidence with an unknown
+commanded feed stays bounded by the base cap alone (`stream_timeout` + 30 s + 1 s + 60 s ≈
+96 s). The wait may run past the ceiling only while the controller reports such progress,
+and the total extension is capped per job as a cumulative budget at `max(60 s, 2 x the
+job's own commanded motion time)` — derived fresh for every job from the configured base
+cap (60 s; the per-job value is never fed back in, so a large job does not raise the cap
+for a following one on the same attachment). A 54 mm line at F30 (108 s) is not truncated,
+yet a silent, parked, creeping or endlessly "advancing" board still times out within the
+job's budget. Note that extending every line with queued motion moves mid-job dead-board
+detection (a board that goes silent with beam off or no status reports) from a flat 5 s to
+`stream_timeout + min(backlog, max_queued_s) + 1 s` (28 s on the T1 Pro's 22 s budget, up
+to 36 s at the 30 s ceiling); with the beam on and status still reported (parked head),
+the in-wait rule still trips at 5 s.
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.

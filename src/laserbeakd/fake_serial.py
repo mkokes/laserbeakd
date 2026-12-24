@@ -272,20 +272,24 @@ class FakeGrblSerial:
                 dt = 0.0
 
     def _emit_ok(self, sync: bool) -> None:
-        if sync and self.laser_sync:
+        if self.laser_sync and self.planner_blocks is not None:
+            # LBK-48 / D6-6: unified block-buffer model when planner_blocks is set.
+            # Real GRBL 1.1's 16-block ring buffer holds 15 queued + 1 executing (16th
+            # block blocks if 16 are already buffered; >= planner_blocks after append).
+            self._drain_blocks()
+            if sync:
+                if self._blocks:
+                    self._pending_ok_at = time.monotonic() + sum(self._blocks)
+                    return
+            elif len(self._blocks) >= self.planner_blocks:
+                self._pending_ok_at = time.monotonic() + self._blocks[0]
+                return
+        elif sync and self.laser_sync:
             self._drain_planner()
             if self._planner_s > 0:
                 # ok is withheld until the planner drains; realtime `?` status reports are
                 # still answered immediately (a parked head with the beam on can be seen)
                 self._pending_ok_at = time.monotonic() + self._planner_s * self.planner_time_scale
-                return
-        elif self.laser_sync and self.planner_blocks is not None:
-            # GRBL withholds the `ok` of a line its planner cannot buffer yet: with more
-            # blocks queued than the buffer holds, the new block waits for the block at
-            # the head to finish and free a slot (LBK-45).
-            self._drain_blocks()
-            if len(self._blocks) > self.planner_blocks:
-                self._pending_ok_at = time.monotonic() + self._blocks[0]
                 return
         self._emit("ok")
 

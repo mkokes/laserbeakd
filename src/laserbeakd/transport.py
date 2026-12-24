@@ -650,8 +650,6 @@ class MotionModel:
             self.backlog_s = max(0.0, self.backlog_s - dt)
             self._advance_queue(dt)
         self._at = now
-        if self.backlog_s <= 0.0:
-            self._queued_segments.clear()
 
     def _advance_queue(self, dt: float) -> None:
         """Consume `dt` seconds of queued motion: pop finished segments (LBK-42)."""
@@ -813,6 +811,8 @@ class GrblStreamer:
         # the same attachment. Setting `max_sync_extension_s` configures the base.
         self._base_sync_extension_s = max(0.0, float(max_sync_extension_s))
         self._max_sync_extension_s = self._base_sync_extension_s
+        # LBK-48 / D6-5: cumulative extension budget spent across the current job
+        self._job_extension_used_s = 0.0
         self.min_progress_mm_s = float(min_progress_mm_s)
         # LBK-33: unparseable status reports seen (total) / in a row (current streak)
         self.malformed_status = 0
@@ -841,6 +841,7 @@ class GrblStreamer:
         base = max(0.0, float(value))
         self._base_sync_extension_s = base
         self._max_sync_extension_s = base
+        self._job_extension_used_s = 0.0
 
     @property
     def base_sync_extension_s(self) -> float:
@@ -855,6 +856,7 @@ class GrblStreamer:
         streamer and a fresh base).
         """
         self._max_sync_extension_s = max(self._base_sync_extension_s, float(cap_s))
+        self._job_extension_used_s = 0.0
         return self._max_sync_extension_s
 
     def expected_rate_mm_s(self, now: float | None = None) -> float | None:
@@ -948,86 +950,97 @@ class GrblStreamer:
         # rule also guards a slow vector line whose ok is withheld by a full planner.
         poll_s = self.sync_poll_s if (status_observer is not None and extra > 0.0) else 0.0
         next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
-        # LBK-32: hard ceiling on the total wait when motion evidence keeps extending it
-        hard_deadline = deadline + self.max_sync_extension_s if poll_s > 0.0 else deadline
+        # LBK-32 / LBK-48 (D6-5): hard ceiling on the total wait when motion evidence keeps
+        # extending it, bounded by the remaining per-job extension budget.
+        initial_deadline = deadline
+        remaining_budget = max(0.0, self._max_sync_extension_s - self._job_extension_used_s)
+        hard_deadline = deadline + remaining_budget if poll_s > 0.0 else deadline
         # LBK-44 / D5-4: ceiling for feed-only evidence (no position field in the report).
         # That evidence is a ratio heuristic, not measured head motion, so the job-scaled
         # cap is NOT applied to it: the configured base cap bounds it instead.
         feed_only_deadline = deadline + self.base_sync_extension_s
         tracker = HeadProgress(self.min_progress_mm_s)
         clamped = False
-        while time.monotonic() < deadline:
-            if self._reset_generation != reset_gen and self._reset_at is not None:
-                # an abort or a watchdog soft reset lands while we wait (LBK-21 / LBK-31a):
-                # only allow a short grace for the reset's own `ok`, then give the caller
-                # a bounded timeout instead of holding the worker to the motion budget
-                deadline = min(deadline, self._reset_at + self.abort_grace_s)
-                hard_deadline = min(hard_deadline, deadline)
-                reset_gen = self._reset_generation
-                clamped = True
-                next_poll = None
-            if next_poll is not None and time.monotonic() >= next_poll:
-                next_poll = time.monotonic() + poll_s
-                try:
-                    self._write(b"?")
-                except OSError:
+        try:
+            while time.monotonic() < deadline:
+                if self._reset_generation != reset_gen and self._reset_at is not None:
+                    # an abort or a watchdog soft reset lands while we wait (LBK-21 / LBK-31a):
+                    # only allow a short grace for the reset's own `ok`, then give the caller
+                    # a bounded timeout instead of holding the worker to the motion budget
+                    deadline = min(deadline, self._reset_at + self.abort_grace_s)
+                    hard_deadline = min(hard_deadline, deadline)
+                    reset_gen = self._reset_generation
+                    clamped = True
                     next_poll = None
-            ln = self._read_line()
-            if not ln:
-                time.sleep(0.005)
-                continue
-            kind, payload = classify_line(ln)
-            if kind == "ok":
-                return {"line": line, "ok": True, "status": "ok", "messages": messages}
-            if kind == "error":
-                raise GrblDeviceError(f"{line!r} -> error:{payload}")
-            if kind == "alarm":
-                raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
-            if kind == "status":
-                try:
-                    st = parse_status(ln)
-                except (TypeError, ValueError) as e:
-                    # LBK-33: a garbled report is a failed sample — never let the parse
-                    # error escape the read loop and kill the stream worker. A run of
-                    # them means the status channel itself is broken: fail closed.
-                    self.malformed_status += 1
-                    self._malformed_run += 1
-                    self.messages.append(ln)
-                    if self._malformed_run >= MAX_MALFORMED_STATUS:
-                        raise GrblDeviceError(
-                            f"{line!r} -> unparseable status report {ln!r}: {e}"
-                        ) from e
+                if next_poll is not None and time.monotonic() >= next_poll:
+                    next_poll = time.monotonic() + poll_s
+                    try:
+                        self._write(b"?")
+                    except OSError:
+                        next_poll = None
+                ln = self._read_line()
+                if not ln:
+                    time.sleep(0.005)
                     continue
-                self._malformed_run = 0
-                self.last_status = st
-                now = time.monotonic()
-                expected = self.expected_rate_mm_s(now)
-                # LBK-40 / LBK-46: judge progress against the segment executing at `now`
-                if status_shows_motion(
-                    st, tracker, now, expected_rate_mm_s=expected
-                ) and not clamped and poll_s > 0.0:
-                    # meaningful motion: the planner is really executing, so a legitimate
-                    # slow move may outlast the queued-motion budget — capped in total by
-                    # hard_deadline (LBK-32). Plausible feed-only evidence keeps the
-                    # job-scaled cap (LBK-47); unknown-feed feed-only evidence stays
-                    # bounded by the base cap alone (LBK-44 / D5-4).
-                    ceiling = hard_deadline
-                    if status_position(st) is None and (expected is None or expected <= 0):
-                        ceiling = min(ceiling, feed_only_deadline)
-                    deadline = min(max(deadline, now + self.timeout + self.sync_margin_s), ceiling)
-                if status_observer is not None:
-                    reason = status_observer(st)
-                    if reason:
-                        raise GrblWaitAbort(reason)
-                continue
-            if kind == "info":
-                self.messages.append(ln)
-                messages.append(ln)
-            elif kind == "banner":
-                continue
-            else:
-                messages.append(ln)
-        raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
+                kind, payload = classify_line(ln)
+                if kind == "ok":
+                    return {"line": line, "ok": True, "status": "ok", "messages": messages}
+                if kind == "error":
+                    raise GrblDeviceError(f"{line!r} -> error:{payload}")
+                if kind == "alarm":
+                    raise GrblDeviceError(f"{line!r} -> ALARM:{payload}")
+                if kind == "status":
+                    try:
+                        st = parse_status(ln)
+                    except (TypeError, ValueError) as e:
+                        # LBK-33: a garbled report is a failed sample — never let the parse
+                        # error escape the read loop and kill the stream worker. A run of
+                        # them means the status channel itself is broken: fail closed.
+                        self.malformed_status += 1
+                        self._malformed_run += 1
+                        self.messages.append(ln)
+                        if self._malformed_run >= MAX_MALFORMED_STATUS:
+                            raise GrblDeviceError(
+                                f"{line!r} -> unparseable status report {ln!r}: {e}"
+                            ) from e
+                        continue
+                    self._malformed_run = 0
+                    self.last_status = st
+                    now = time.monotonic()
+                    expected = self.expected_rate_mm_s(now)
+                    # LBK-40 / LBK-46: judge progress against the segment executing at `now`
+                    if status_shows_motion(
+                        st, tracker, now, expected_rate_mm_s=expected
+                    ) and not clamped and poll_s > 0.0:
+                        # meaningful motion: the planner is really executing, so a legitimate
+                        # slow move may outlast the queued-motion budget — capped in total by
+                        # hard_deadline (LBK-32). Plausible feed-only evidence keeps the
+                        # job-scaled cap (LBK-47); unknown-feed feed-only evidence stays
+                        # bounded by the base cap alone (LBK-44 / D5-4).
+                        ceiling = hard_deadline
+                        if status_position(st) is None and (expected is None or expected <= 0):
+                            ceiling = min(ceiling, feed_only_deadline)
+                        deadline = min(
+                            max(deadline, now + self.timeout + self.sync_margin_s), ceiling
+                        )
+                    if status_observer is not None:
+                        reason = status_observer(st)
+                        if reason:
+                            raise GrblWaitAbort(reason)
+                    continue
+                if kind == "info":
+                    self.messages.append(ln)
+                    messages.append(ln)
+                elif kind == "banner":
+                    continue
+                else:
+                    messages.append(ln)
+            raise GrblTimeout(f"no ok for {line!r} within {self.timeout + extra:.1f}s")
+        finally:
+            if deadline > initial_deadline:
+                self._job_extension_used_s += max(
+                    0.0, min(time.monotonic(), deadline) - initial_deadline
+                )
 
     def stream(
         self,
@@ -1088,6 +1101,7 @@ class GrblStreamer:
             self._reset_generation += 1
             self._reset_at = time.monotonic()
         self._write(b"\x18")
+        self._job_extension_used_s = 0.0
         if self.motion is not None:
             self.motion.reset()
 
