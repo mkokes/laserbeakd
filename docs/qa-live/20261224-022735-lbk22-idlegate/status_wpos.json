@@ -1,0 +1,49 @@
+{
+  "state": "idle",
+  "machine_id": "hanboost-t1-pro",
+  "port": "COM9",
+  "attached": true,
+  "link": "attached",
+  "serial_lost": false,
+  "serial_error": null,
+  "homed": true,
+  "machine_status": {
+    "state": "Idle",
+    "wpos": null,
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "feed": 0.0,
+    "spindle": 0.0,
+    "fields": {
+      "Ov": "100,100,100"
+    }
+  },
+  "wpos": null,
+  "mpos": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "fs": [
+    0.0,
+    0.0
+  ],
+  "job_id": null,
+  "lines_done": 0,
+  "lines_total": 0,
+  "percent": 0.0,
+  "job_state": null,
+  "current_job": null,
+  "last_job": null,
+  "machine_status_stale": false,
+  "motion_evidence": "position",
+  "session_id": "ad908e138f41",
+  "session_level": "machine"
+}

@@ -1,0 +1,18 @@
+# job 20261224-022824-lbk22-idlegate-burn4-midburn-abo machine hanboost-t1-pro lines 13
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S150
+ok
+> G0 X22.500 Y32.500
+ok
+> G1 F300
+< abort/reset before ok; line not counted
+# abort requested; stream stopped
+# abort: feed hold -> soft reset (0x18); beam off; homed cleared
+# done lines_ok=6 lines_total=13 errors=0 duration_s=2.01 end_state=Aborted

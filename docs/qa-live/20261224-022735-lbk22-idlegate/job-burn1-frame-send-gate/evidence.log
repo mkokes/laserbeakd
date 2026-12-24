@@ -1,0 +1,28 @@
+# job 20261224-022743-lbk22-idlegate-burn1 machine hanboost-t1-pro lines 13
+> G21
+ok
+> G90
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+> M3 S150
+ok
+> G0 X22.500 Y32.500
+ok
+> G1 F300
+ok
+> G1 X32.500 Y32.500
+ok
+> G1 X32.500 Y22.500
+ok
+> G1 X22.500 Y22.500
+ok
+> G1 X22.500 Y32.500
+ok
+> M5
+ok
+> G0 X0.000 Y0.000
+ok
+# done lines_ok=13 lines_total=13 errors=0 duration_s=10.29 end_state=Idle
