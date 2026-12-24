@@ -335,8 +335,8 @@ class MaterialPreset:
         )
         if m.power_s < 0:
             raise ValidationError("material power_s: must be >= 0")
-        if m.feed_mm_per_min <= 0:
-            raise ValidationError("material feed_mm_per_min: must be > 0")
+        if m.feed_mm_per_min < 0.001:
+            raise ValidationError("material feed_mm_per_min: must be >= 0.001")
         if m.passes < 1:
             raise ValidationError("material passes: must be >= 1")
         return m

@@ -281,7 +281,7 @@ def test_daemon_ok_wait_is_bounded_when_the_head_keeps_moving(tmp_path):
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
 
-    # base = 0.2 timeout + 2.4 budget + 0.1 margin = 2.7 s, + 0.3 s extension cap
+    # base = 0.2 timeout + 2.4 budget + 0.1 margin = 2.7 s, + 0.54 s job-scaled extension cap (from 0.3 s base)
     assert elapsed < 5.0, f"wait was not bounded: {elapsed:.2f}s (the fake ok was at ~8 s)"
     assert d.state == "error"
     result = _result(job)

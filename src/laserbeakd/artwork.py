@@ -759,16 +759,28 @@ def _fill_job_folder(
     fitted, scale, (w_mm, h_mm) = fit_to_bed(
         subpaths, wa.x, wa.y, wa.margin_mm, size_mm=size_mm, no_flip=raster_mode
     )
-    power_s = min(float(preset.power_s), float(machine.s_scale.max))
-    # LBK-34: never silently rewrite the preset's feed. LBK-28's job-derived ok-wait budget
-    # already covers a job slower than the profile floor, so the clamp up to
-    # `min_feed_mm_per_min` is gone: the requested feed is used (only the machine's hard
-    # `feed_max_mm_per_min` clamps it down) and a feed below the profile's declared floor
-    # is surfaced as a preflight warning + gcode header note instead of a silent override.
+    power_s = float(preset.power_s)
+    # LBK-34: never silently rewrite the preset's feed or power. LBK-28's job-derived
+    # ok-wait budget already covers a job slower than the profile floor, so the clamp up
+    # to `min_feed_mm_per_min` is gone: the requested feed is used (only the machine's
+    # hard `feed_max_mm_per_min` and `s_scale.max` clamp down) and any clamp or
+    # below-floor feed is surfaced as a preflight warning + gcode header note.
     feed = float(preset.feed_mm_per_min)
-    feed_warnings: list[dict] = []
+    clamp_warnings: list[dict] = []
+    if power_s > float(machine.s_scale.max):
+        clamp_warnings.append(
+            {
+                "code": "power_clamped_to_s_max",
+                "message": (
+                    f"preset power S{preset.power_s:g} exceeds "
+                    f"$30={machine.s_scale.max:g}; "
+                    f"clamped down to S{machine.s_scale.max:g}"
+                ),
+            }
+        )
+        power_s = float(machine.s_scale.max)
     if feed < float(machine.min_feed_mm_per_min):
-        feed_warnings.append(
+        clamp_warnings.append(
             {
                 "code": "feed_below_min_feed",
                 "message": (
@@ -779,7 +791,7 @@ def _fill_job_folder(
             }
         )
     if feed > float(machine.feed_max_mm_per_min):
-        feed_warnings.append(
+        clamp_warnings.append(
             {
                 "code": "feed_clamped_to_feed_max",
                 "message": (
@@ -804,10 +816,10 @@ def _fill_job_folder(
         # raster scanlines are always open line runs — only vector sources have real "open paths"
         check_open_paths=resolved_mode in ("vector", "vectorize"),
     )
-    if feed_warnings:
-        # LBK-34: feed deviations are operator-visible, not silent
-        warnings = [w["message"] for w in feed_warnings]
-        pre["issues"] = list(pre["issues"]) + feed_warnings
+    if clamp_warnings:
+        # LBK-34 / LBK-41: power/feed deviations are operator-visible, not silent
+        warnings = [w["message"] for w in clamp_warnings]
+        pre["issues"] = list(pre["issues"]) + clamp_warnings
         pre["issues_found"] = len(pre["issues"])
         pre["summary"] = f"{pre['issues_found']} issues found"
         pre["warnings"] = warnings
@@ -817,7 +829,7 @@ def _fill_job_folder(
         f"artwork {w_mm:.2f} x {h_mm:.2f} mm | scale {scale:.4f} | mode {resolved_mode}",
         f"preset {preset.id} | power S{power_s:g} of ${machine.s_scale.max:g} | feed F{feed:g} mm/min | passes {passes}",
     ]
-    header += [f"WARNING: {w['message']}" for w in feed_warnings]
+    header += [f"WARNING: {w['message']}" for w in clamp_warnings]
     gcode = emit_gcode(
         fitted,
         power_s=power_s,
@@ -864,7 +876,7 @@ def _fill_job_folder(
         "line_count": line_count,
         "est_time_s": est,
         "preflight": pre,
-        "warnings": [w["message"] for w in feed_warnings],
+        "warnings": [w["message"] for w in clamp_warnings],
         "work_area": {"x": wa.x, "y": wa.y, "margin_mm": wa.margin_mm, "origin": wa.origin},
         "gcode_sha256": hashlib.sha256(gcode.encode("ascii")).hexdigest(),
         "preview": preview_meta,

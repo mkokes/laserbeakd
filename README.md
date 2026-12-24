@@ -56,15 +56,7 @@ tmp/
   (`drain`/`nudge`/`soft_reset`/empty), `reset_used` and `timings` (`settle_s`,
   `drain_s`, `banner_s`, `first_response_s`, `total_s`). A DTR/RTS toggle on this
   board only produces garbage boot output — do not rely on it. Disable sleep /
-  USB selective suspend during long jobs. `probe` is therefore **not read-only**: it can
-  send one Ctrl-X soft reset, so the daemon refuses it while a job is running or against
-  the port it already owns (detach first; aliases like `\\.\COM8` and
-  `/dev/serial/by-id/...` are resolved before the compare), serialises it with the serial
-  lock (attach/detach take the same lock; `get_status` never blocks on it — it returns the
-  cached sample flagged `machine_status_stale`), validates `baud` numerically against
-  1–4 000 000 and clamps its `timeout`/`settle`, audits it with the requesting
-  `session_id` (`result: soft_reset` when 0x18 was sent) and clears the daemon's `homed`
-  flag whenever a reset was actually sent.
+  USB selective suspend during long jobs. `probe` is therefore **not read-only**: it can send one Ctrl-X soft reset, so the daemon refuses it while a job is running (`preparing`/`streaming` — it is allowed while a job is only *armed*) or against the port it already owns (detach first; aliases like `\\.\COM8`, `\\?\COM8`, `\.\COM8`, `COM8:` and `/dev/serial/by-id/...` are resolved before the compare), serialises it with the serial lock (`attach`/`detach` take the same lock, so they can block for the duration of an in-flight probe — ~2.3 s live, worst case `settle + 4 × timeout` ≈ 23 s at defaults; `get_status` never blocks on it and returns the cached sample flagged `machine_status_stale: true` along with `motion_evidence: position|feed|none`), validates `baud` numerically against 1–4 000 000 and clamps its `timeout`/`settle`, audits it with the requesting `session_id` (`result: soft_reset` when 0x18 was sent) and clears the daemon's `homed` flag whenever a reset was actually sent.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears
@@ -179,7 +171,10 @@ when the commanded feed is unknown), so an honest slow job still completes and k
 job-scaled cap while a zero-feed head or an implausible parked report (e.g. `FS:300` on
 an `F1` job) still trips `laser_on_no_motion` at ~5 s; feed-only evidence with an unknown
 commanded feed stays bounded by the base cap alone (`stream_timeout` + 30 s + 1 s + 60 s ≈
-96 s). The wait may run past the ceiling only while the controller reports such progress,
+96 s). `get_status` exposes `motion_evidence: "position" | "feed" | "none"` so clients
+can see which basis the in-wait no-motion rule is using; note the feed-only blind spot:
+a no-position board reporting a plausible nonzero `FS` counts as motion even if the head
+is parked. The wait may run past the ceiling only while the controller reports such progress,
 and the total extension is capped per job as a cumulative budget at `max(60 s, 2 x the
 job's own commanded motion time)` — derived fresh for every job from the configured base
 cap (60 s; the per-job value is never fed back in, so a large job does not raise the cap
@@ -258,16 +253,19 @@ their dark-pixel bbox then dithered (Floyd-Steinberg) or thresholded (or vectori
 the optional `potrace` CLI, detected at startup — clear error if missing). Material presets
 carry `thickness_mm` + `match` keys and are auto-selected by material/thickness/machine.
 Power is clamped to `$30`, coordinates to the bed minus margin, and the feed is capped at
-the machine's `feed_max_mm_per_min` (`$110/$111`). The feed is **never silently raised**: a
-preset slower than the profile's `min_feed_mm_per_min` is used as requested and surfaced
-as a `feed_below_min_feed` preflight issue, a `result.warnings` entry, a `preview` issue and
-a `; WARNING:` line in the G-code header (a feed above `feed_max` is clamped down and
-flagged the same way).
+the machine's `feed_max_mm_per_min` (`$110/$111`). Neither power nor feed is **silently**
+rewritten: a preset slower than the profile's `min_feed_mm_per_min` is used as requested and
+surfaced as a `feed_below_min_feed` preflight issue, a `result.warnings` entry, a `preview`
+issue and a `; WARNING:` line in the G-code header; a feed above `feed_max` or a `power_s`
+above `$30` is clamped down and flagged the same way (`feed_clamped_to_feed_max`,
+`power_clamped_to_s_max`). Material presets require `feed_mm_per_min >= 0.001` (matching
+`emit_gcode`'s floor).
 `preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
 open paths, sub-minimum dots, out-of-bounds bbox, long jobs). Request parameters are
-validated before a job folder is created: a bad type or out-of-range value (e.g. a
-non-numeric `size_mm`) is a `-32602` params error naming the field, and a rejected or
-failed prepare never leaves an orphan job folder behind.
+validated strictly before a job folder is created (`threshold` as `int`, `size_mm` and
+`min_dot_mm` as `int`/`float`, not strings or `null` — previously coerced or `-32603`): a
+bad type or out-of-range value is a `-32602` params error naming the field, and a rejected
+or failed prepare never leaves an orphan job folder behind.
 
 ## Tests
 

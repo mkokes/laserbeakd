@@ -309,13 +309,17 @@ class HeadProgress:
         return True
 
 
-def status_shows_motion(
+def evaluate_status_motion(
     st: dict[str, Any],
     progress: HeadProgress,
     now: float,
     expected_rate_mm_s: float | None = None,
-) -> bool:
-    """True when one parsed status sample is positive evidence of head motion.
+) -> tuple[bool, str, float, float | None]:
+    """Evaluate whether one parsed status sample is positive evidence of head motion.
+
+    Returns ``(moved, basis, required_rate_mm_s, observed_rate_mm_s)`` so callers
+    (like the watchdog audit) share the exact threshold and observation used by the
+    motion rule without duplicating constants.
 
     LBK-32: with a position field, only meaningful progress counts (HeadProgress).
     LBK-35: without a position field the sample is *unknown*, not "not moving": the
@@ -325,27 +329,43 @@ def status_shows_motion(
     """
     pos = status_position(st)
     if pos is None:
-        feed = status_feed_mm_per_min(st)
-        if feed is None:
-            return False
-        rate = feed / 60.0
         # feed-only evidence: a ratio heuristic (no position to measure a rate from), so
         # no floor — any reported feed at least half the commanded one counts, provided
         # it is plausible against the commanded feed (<= 2x expected, LBK-47).
         required = required_rate_mm_s(
             expected_rate_mm_s, MIN_PROGRESS_FEED_MM_PER_MIN / 60.0, floor_mm_s=0.0
         )
+        feed = status_feed_mm_per_min(st)
+        if feed is None:
+            return False, "feed", required, None
+        rate = feed / 60.0
         if rate < required:
-            return False
+            return False, "feed", required, rate
         if expected_rate_mm_s is not None and expected_rate_mm_s > 0:
             plausible_max = max(
                 expected_rate_mm_s * FEED_PLAUSIBILITY_MAX_RATIO,
                 MIN_PROGRESS_RATE_FLOOR_MM_S,
             )
             if rate > plausible_max:
-                return False
-        return True
-    return progress.note(pos, now, expected_rate_mm_s=expected_rate_mm_s)
+                return False, "feed", required, rate
+        return True, "feed", required, rate
+    moved = progress.note(pos, now, expected_rate_mm_s=expected_rate_mm_s)
+    required = progress.required_rate_mm_s(expected_rate_mm_s) * PROGRESS_RATE_TOLERANCE
+    observed = progress.last_rate_mm_s
+    return moved, "position", required, observed
+
+
+def status_shows_motion(
+    st: dict[str, Any],
+    progress: HeadProgress,
+    now: float,
+    expected_rate_mm_s: float | None = None,
+) -> bool:
+    """True when one parsed status sample is positive evidence of head motion."""
+    moved, _basis, _required, _observed = evaluate_status_motion(
+        st, progress, now, expected_rate_mm_s=expected_rate_mm_s
+    )
+    return moved
 
 
 def classify_line(line: str) -> tuple[str, str]:
