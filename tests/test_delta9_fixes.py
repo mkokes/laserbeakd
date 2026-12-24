@@ -318,52 +318,79 @@ def test_between_line_watchdog_poll_oserror_ends_as_error_with_serial_lost(tmp_p
 
 
 class _PauseDuringWaitFake(FakeGrblSerial):
-    """Reports `pause_state` (Hold:0 or Door:0) for `pause_polls` `?` polls, then `Run`."""
+    """Reports `pause_state` (Hold:0 or Door:0) for `pause_s`, then `Run` at slow then fast speed."""
 
-    def __init__(self, *, pause_state: str = "Hold:0", pause_polls: int = 3, **kw):
+    def __init__(
+        self,
+        *,
+        pause_state: str = "Hold:0",
+        pause_s: float = 1.30,
+        slow_s: float = 1.20,
+        **kw,
+    ):
         super().__init__(**kw)
         self.pause_state = pause_state
-        self._pause_remaining = pause_polls
-        self._x = 0.0
+        self.pause_s = pause_s
+        self.slow_s = slow_s
+        self._motion_started_at: float | None = None
+        self._last_poll_at: float | None = None
+        self._x = 1.0
         self.saw_pause = False
 
     def _status_line(self) -> str:
+        import time
+
         in_motion = self._spindle_on or self._planner_s > 0 or self._pending_ok_at is not None
-        if in_motion and self._pause_remaining > 0:
-            self._pause_remaining -= 1
+        if not in_motion:
+            return super()._status_line()
+        now = time.monotonic()
+        if self._motion_started_at is None:
+            self._motion_started_at = now
+            self._last_poll_at = now
+        elapsed = now - self._motion_started_at
+        dt = max(0.0, now - (self._last_poll_at or now))
+        self._last_poll_at = now
+        if elapsed < self.pause_s:
             self.saw_pause = True
-            return f"<{self.pause_state}|WPos:{self._x:.3f},0.000,0.000|FS:0,150|Pn:XYZ>"
-        if in_motion:
-            self._x += 2.0
-            return f"<Run|WPos:{self._x:.3f},0.000,0.000|FS:300,150|Pn:XYZ>"
-        return super()._status_line()
+            return f"<{self.pause_state}|WPos:{self._x:.3f},1.000,0.000|FS:0,150|Pn:XYZ>"
+        if elapsed < self.pause_s + self.slow_s:
+            # Advance at F48 (0.80 mm/s)
+            self._x += 0.80 * dt
+            return f"<Run|WPos:{self._x:.3f},1.000,0.000|FS:48,150|Pn:XYZ>"
+        self._x += 10.0 * dt
+        return f"<Run|WPos:{self._x:.3f},1.000,0.000|FS:600,150|Pn:XYZ>"
 
 
 @pytest.mark.parametrize("pause_state", ["Hold:0", "Door:0"])
 def test_job_level_hold_and_door_pause_pauses_fifo_drain_and_resumes(tmp_path, pause_state):
-    """D8-2 + D8-5: job-level Hold/Door pause does not advance yardstick or false-trip."""
+    """D8-2 + D8-5: job-level Hold/Door pause pauses FIFO yardstick so slow segment doesn't trip."""
+    # Mixed-feed job: 1.20 s at F48 (0.80 mm/s, required 0.36 mm/s) followed by 2.00 s at F600
+    # (10.0 mm/s, required 0.45 mm/s). The pause lasts 1.30 s > 1.20 s.
+    # If the FIFO yardstick does NOT pause, it drains past F48 into F600 during the pause,
+    # so resuming at F48's real 0.80 mm/s (~0.37 mm/s avg since pause start) fails F600's
+    # 0.45 mm/s check and false-trips at in_wait_no_motion_s=2.60 s.
     gcode = (
         "G21\n"
         "G90\n"
         "M5\n"
         "G0 X1.000 Y1.000\n"
         "M3 S150\n"
-        "G1 F60\n"
-        "G1 X1.500 Y1.000\n"
+        "G1 F48\n"
+        "G1 X1.960 Y1.000\n"
         "G1 F600\n"
-        "G1 X11.000 Y1.000\n"
+        "G1 X21.960 Y1.000\n"
         "M5\n"
     )
     h = Harness(
         tmp_path,
         fake_cls=_PauseDuringWaitFake,
-        fake_kwargs={"pause_state": pause_state, "pause_polls": 2, "laser_sync": True},
-        stream_timeout=2.0,
+        fake_kwargs={"pause_state": pause_state, "pause_s": 1.30, "slow_s": 1.60, "laser_sync": True},
+        stream_timeout=5.0,
         watchdog_interval=0.05,
-        in_wait_no_motion_s=3.0,
+        in_wait_no_motion_s=2.60,
     )
     d, _s, job = h.start_stream(gcode=gcode)
-    assert d.wait_for_job(timeout=5.0)
+    assert d.wait_for_job(timeout=8.0)
     assert h.fakes[0].saw_pause
     res = json.loads(job.result_path.read_text(encoding="utf-8"))
     assert res["end_state"] == "Idle"
