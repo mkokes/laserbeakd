@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import time
+from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,10 +27,11 @@ MAX_QUEUED_MOTION_S = 30.0
 # 0.167..0.45 mm/s, honoured as requested since LBK-34) moves slower than the floor by
 # design, while the T1 Pro fork clamping `F0.001` to `FS 1.0` and crawling ~0.36 mm/s is
 # far FASTER than the feed the job actually asked for. The expected rate of the motion
-# being waited on is known from the streamer's MotionModel (the slowest laser-mode feed
-# among the motion still queued, falling back to the modal F of the in-flight G1, / 60);
-# the head is progressing when its observed rate is at least PROGRESS_FEED_FRACTION of that
-# expected rate (with the LBK-32 jitter tolerance), clamped:
+# being waited on is known from the streamer's MotionModel: the commanded feed of the
+# laser-mode segment the head is executing (the head of its queued-motion FIFO, LBK-42),
+# falling back to the modal F of the in-flight G1, / 60; the head is progressing when its
+# observed rate is at least PROGRESS_FEED_FRACTION of that expected rate (with the
+# LBK-32 jitter tolerance), clamped:
 #
 #   required_mm_s = max(MIN_PROGRESS_RATE_FLOOR_MM_S,
 #                       min(MIN_PROGRESS_RATE_MM_S, commanded_feed_mm_s * 0.5))
@@ -614,11 +616,14 @@ class MotionModel:
         # last reset — sizes the sync-wait extension cap so a long slow line is not
         # truncated while its head is really advancing (see job_motion_time_s).
         self.total_motion_s = 0.0
-        # LBK-40: slowest laser-mode (G1) feed among the motion still queued. The motion a
-        # wait is draining is what the head is executing: a fast `F` line after a slow one
-        # must not demand fast motion from the slow segments still in the planner. Cleared
-        # when the backlog drains (`_drain`) or on reset.
-        self._queued_min_feed: float | None = None
+        # LBK-40 / LBK-42: the commanded feed of every laser-mode (G1) segment still
+        # queued, in execution order: `(segment duration s, feed mm/min)`. The yardstick
+        # for "is the head moving" is the feed of the segment the head is executing NOW —
+        # the head of this FIFO — popped as `_drain` consumes its time. (LBK-40 took the
+        # min over the whole backlog, so one slow G1 segment lowered the bar for every
+        # later fast segment until the planner fully drained.) Cleared when the backlog
+        # drains (`_drain`) or on reset.
+        self._queued_segments: deque[tuple[float, float]] = deque()
         self.pos: tuple[float, float] = (0.0, 0.0)
         self.feed_mm_per_min: float | None = None
         self.motion_mode = "G0"  # GRBL's power-on modal state
@@ -629,9 +634,21 @@ class MotionModel:
         dt = now - self._at
         if dt > 0:
             self.backlog_s = max(0.0, self.backlog_s - dt)
+            self._advance_queue(dt)
         self._at = now
         if self.backlog_s <= 0.0:
-            self._queued_min_feed = None
+            self._queued_segments.clear()
+
+    def _advance_queue(self, dt: float) -> None:
+        """Consume `dt` seconds of queued motion: pop finished segments (LBK-42)."""
+        while dt > 0.0 and self._queued_segments:
+            seg_s, feed = self._queued_segments[0]
+            if seg_s <= dt:
+                dt -= seg_s
+                self._queued_segments.popleft()
+            else:
+                self._queued_segments[0] = (seg_s - dt, feed)
+                dt = 0.0
 
     def remaining(self, now: float | None = None) -> float:
         """Estimated queued motion still to execute (seconds, capped)."""
@@ -639,19 +656,24 @@ class MotionModel:
         return min(self.backlog_s, self.max_queued_s)
 
     def expected_feed_mm_per_min(self) -> float | None:
-        """Expected feed (mm/min) of the motion a wait is draining (LBK-40).
+        """Expected feed (mm/min) of the motion a wait is draining (LBK-40 / LBK-42).
 
-        The slowest laser-mode (G1) feed among the motion still queued, so the yardstick
-        follows the segments the head is actually executing (a fast `F` line sent while a
-        slow segment is still in the planner does not demand fast motion). When nothing is
-        queued yet it falls back to the modal `F` of the in-flight G1. None when there is
-        no commanded feed to compare against — G1 with no `F` word yet, or a lone G0: the
-        reported `FS` of a rapid is the modal feed setting rather than the rapid rate, so
-        demanding rapid speed there would misjudge a healthy head, and the caller's
-        absolute fallback rate covers it.
+        The commanded feed of the laser-mode (G1) segment the head is executing now —
+        the head of the queued-motion FIFO — so the yardstick follows the segment at the
+        head of the planner, not the slowest segment somewhere behind it. A fast `F` line
+        sent while a slow segment is still executing does not demand fast motion, and a
+        slow segment queued behind a fast one no longer lowers the bar for the fast move
+        (nor for the rest of the drain window). When nothing is queued the modal `F` of
+        the in-flight G1 applies. None when there is no commanded feed to compare against
+        — G1 with no `F` word yet, or a lone G0: the reported `FS` of a rapid is the modal
+        feed setting rather than the rapid rate, so demanding rapid speed there would
+        misjudge a healthy head, and the caller's absolute fallback rate covers it.
+
+        Does not drain the queue: the yardstick is frozen for the whole wait it is judging
+        (no mid-wait flip while an ok is pending).
         """
-        if self._queued_min_feed is not None:
-            return self._queued_min_feed
+        if self._queued_segments:
+            return self._queued_segments[0][1]
         if self.motion_mode == "G0":
             return None
         return self.feed_mm_per_min
@@ -661,7 +683,7 @@ class MotionModel:
         self.backlog_s = 0.0
         self._at = time.monotonic()
         self.total_motion_s = 0.0
-        self._queued_min_feed = None
+        self._queued_segments.clear()
         self.pos = (0.0, 0.0)
         self.feed_mm_per_min = None
         self.motion_mode = "G0"
@@ -734,11 +756,9 @@ class MotionModel:
                 self.total_motion_s += seg_s
                 self.backlog_s = min(self.max_queued_s, self.backlog_s + seg_s)
                 if self.motion_mode == "G1":
-                    self._queued_min_feed = (
-                        feed
-                        if self._queued_min_feed is None
-                        else min(self._queued_min_feed, feed)
-                    )
+                    # LBK-42: queue the segment's own feed; the yardstick is the head of
+                    # this FIFO (the segment the head is executing), not the backlog min
+                    self._queued_segments.append((seg_s, feed))
         return sync
 
 
@@ -789,12 +809,13 @@ class GrblStreamer:
 
     # --- low level ---
     def expected_rate_mm_s(self) -> float | None:
-        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40).
+        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42).
 
-        The modal feed of the motion most recently queued (MotionModel) converted to
-        mm/s; the progress rule is relative to it, so a legitimate slow job is measured
-        against its own commanded feed and a creep is judged against the feed it was
-        told to run at. None when there is no motion model or no feed is known yet.
+        The commanded feed of the segment the head is executing (MotionModel head of the
+        queued-motion FIFO, modal F of the in-flight G1 as fallback) converted to mm/s;
+        the progress rule is relative to it, so a legitimate slow job is measured against
+        its own commanded feed and a creep is judged against the feed it was told to run
+        at. None when there is no motion model or no feed is known yet.
         """
         if self.motion is None:
             return None

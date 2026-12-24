@@ -146,8 +146,12 @@ the beam on (a force-synced `G1 F300` acked after 2.115 s, of which only ~0.25 s
 motion) sits well below it, so a healthy burn has real headroom.
 Motion means *meaningful progress*: the head must advance by more than the reported
 position quantisation (0.005 mm) at **half the speed the job commanded** for the motion
-being waited on (the slowest G1 feed among the motion still queued, tracked by the
-streamer's motion model), clamped to `max(0.05, min(0.5, commanded_feed_mm_s * 0.5))`.
+being waited on — the feed of the segment the head is executing now, i.e. the head of the
+streamer's queued-motion FIFO, popped as each segment's own time elapses (the modal `F` of
+the in-flight G1 is the fallback) — clamped to `max(0.05, min(0.5, commanded_feed_mm_s *
+0.5))`. A slow segment queued *behind* a fast move therefore no longer lowers the bar for
+the fast move (nor for the rest of the drain window), and a slow pass followed by a fast
+one is judged against each pass's own feed.
 It is not a fixed floor: a legitimate slow preset (F10…F27, honoured as requested since
 LBK-34) is measured
 against its own feed and completes, while the 0.5 mm/s ceiling keeps the LBK-32 bar for
