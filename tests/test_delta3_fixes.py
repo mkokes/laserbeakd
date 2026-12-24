@@ -1054,3 +1054,106 @@ def test_daemon_json_publishes_the_http_endpoint(tmp_path):
         for stream in (proc.stdout, proc.stderr):
             if stream is not None:
                 stream.close()
+
+
+# --------------------------------------------------------------------------- #
+# LBK-39: prepare_job with bad param types returned -32603 and left an orphan folder
+# --------------------------------------------------------------------------- #
+def test_prepare_job_rejects_bad_types_as_params_error_without_an_orphan_folder(tmp_path):
+    h = Harness(tmp_path)
+    _slow_preset(h.store)
+    src = _rect_svg(tmp_path)
+    d = h.daemon
+    designer = h.session("design")
+    jobs_dir = h.roots.jobs_dir
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []
+
+    bad_cases = [
+        ({"size_mm": [10, 10]}, "size_mm must be a number"),
+        ({"size_mm": "10"}, "size_mm must be a number"),
+        ({"size_mm": -5}, "size_mm must be > 0"),
+        ({"size_mm": True}, "size_mm must be a number"),
+        ({"thickness_mm": "3"}, "thickness_mm must be a number"),
+        ({"thickness_mm": -1}, "thickness_mm must be >= 0"),
+        ({"threshold": "128"}, "threshold must be an integer"),
+        ({"threshold": 128.5}, "threshold must be an integer"),
+        ({"min_dot_mm": [0.1]}, "min_dot_mm must be a number"),
+        ({"min_dot_mm": 0}, "min_dot_mm must be > 0"),
+        ({"mode": 3}, "mode must be a string"),
+        ({"material": 7}, "material must be a non-empty string"),
+        ({"slug": 5}, "slug must be a non-empty string"),
+        ({"source": ["x.svg"]}, "source must be a path string"),
+    ]
+    for extra, needle in bad_cases:
+        params = {"source": str(src), "material": "slowwood", "thickness_mm": 3.0}
+        params.update(extra)
+        with pytest.raises(RpcError) as exc:
+            d.handle(designer, "prepare_job", params)
+        assert exc.value.code == -32602, f"{extra!r} -> {exc.value.code}: {exc.value.message}"
+        assert needle in exc.value.message, f"{extra!r} -> {exc.value.message!r}"
+
+    # no rejected request created or left behind a job folder
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []
+
+    # the same call through the JSON-RPC dispatcher is -32602, never the old -32603
+    from laserbeakd.rpc import dispatch_request
+
+    resp = dispatch_request(
+        d,
+        designer,
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "prepare_job",
+            "params": {"source": str(src), "material_id": "slowwood", "size_mm": [10, 10]},
+        },
+    )
+    assert resp["error"]["code"] == -32602
+    assert "size_mm must be a number" in resp["error"]["message"]
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []
+
+    # a valid request still works and creates exactly one job folder
+    ok = d.handle(
+        designer,
+        "prepare_job",
+        {"source": str(src), "material_id": "slowwood", "size_mm": 10},
+    )
+    assert ok["job_id"] and ok["size_mm"]
+    assert [p.name for p in jobs_dir.iterdir()] == [ok["job_id"]]
+
+
+def test_prepare_job_failure_after_folder_creation_leaves_no_orphan(tmp_path, monkeypatch):
+    from PIL import Image
+
+    from laserbeakd import artwork
+
+    h = Harness(tmp_path)
+    _slow_preset(h.store)
+    jobs_dir = h.roots.jobs_dir
+    png = tmp_path / "sq.png"
+    img = Image.new("L", (8, 8), 255)
+    img.paste(0, (2, 2, 6, 6))  # dark square on a white background
+    img.save(png)
+
+    # potrace missing: an ArtworkError raised after the folder was created
+    monkeypatch.setattr(artwork.shutil, "which", lambda name: None)
+    with pytest.raises(artwork.ArtworkError) as exc:
+        artwork.prepare_job(h.roots, png, material_id="slowwood", mode="vectorize")
+    assert "potrace" in str(exc.value)
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []
+
+    # an unexpected error inside the folder build is converted + cleaned up too
+    def boom(*a, **k):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(artwork, "render_preview", boom)
+    with pytest.raises(artwork.ArtworkError) as exc2:
+        artwork.prepare_job(h.roots, png, material_id="slowwood", mode="threshold")
+    assert "failed to prepare job" in str(exc2.value) and "kaboom" in str(exc2.value)
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []
+
+    # a direct library call with a bad size_mm is a clean ArtworkError, no folder
+    with pytest.raises(artwork.ArtworkError) as exc3:
+        artwork.prepare_job(h.roots, _rect_svg(tmp_path), material_id="slowwood", size_mm=[10, 10])
+    assert "size_mm must be a number" in str(exc3.value)
+    assert not jobs_dir.is_dir() or list(jobs_dir.iterdir()) == []

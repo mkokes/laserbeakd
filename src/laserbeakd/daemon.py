@@ -865,12 +865,78 @@ class Daemon:
             "materials": [m.to_dict() for m in self.store.list_materials()],
         }
 
+    @staticmethod
+    def _int_param(params: dict, key: str, default: int | None) -> int:
+        """Read an integer RPC param or raise ValueError naming it (LBK-39)."""
+        raw = params.get(key, default)
+        if raw is None:
+            if default is None:
+                raise ValueError(f"{key} is required")
+            return default
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            raise ValueError(f"{key} must be an integer, got {type(raw).__name__}")
+        return raw
+
+    @staticmethod
+    def _float_param(
+        params: dict,
+        key: str,
+        default: float | None,
+        *,
+        positive: bool = False,
+        non_negative: bool = False,
+    ) -> float | None:
+        """Read a numeric RPC param or raise ValueError naming it (LBK-39)."""
+        raw = params.get(key, default)
+        if raw is None:
+            return None
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise ValueError(f"{key} must be a number, got {type(raw).__name__}")
+        val = float(raw)
+        if not math.isfinite(val):
+            raise ValueError(f"{key} must be a finite number, got {raw!r}")
+        if positive and val <= 0:
+            raise ValueError(f"{key} must be > 0, got {raw!r}")
+        if non_negative and val < 0:
+            raise ValueError(f"{key} must be >= 0, got {raw!r}")
+        return val
+
     def rpc_prepare_job(self, session: Session, params: dict) -> dict:
         from laserbeakd import artwork
 
         source = params.get("source")
         if not source:
             raise RpcError(ERR_PARAMS, "source path is required")
+        if not isinstance(source, (str, Path)):
+            raise RpcError(
+                ERR_PARAMS, f"source must be a path string, got {type(source).__name__}"
+            )
+        # LBK-39: validate the request up front so a caller mistake is -32602 with a clear
+        # message (it used to be a -32603 TypeError) and never creates an orphan job folder
+        try:
+            threshold = self._int_param(params, "threshold", artwork.DEFAULT_DARK_THRESHOLD)
+            min_dot_mm = self._float_param(
+                params, "min_dot_mm", artwork.DEFAULT_MIN_DOT_MM, positive=True
+            )
+            size_mm = self._float_param(params, "size_mm", None, positive=True)
+            thickness_mm = self._float_param(params, "thickness_mm", None, non_negative=True)
+        except ValueError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
+        try:
+            checked = artwork.validate_prepare_args(
+                source=source,
+                machine_id=params.get("machine_id"),
+                material=params.get("material") or "wood",
+                material_id=params.get("material_id"),
+                thickness_mm=thickness_mm,
+                size_mm=size_mm,
+                mode=params.get("mode"),
+                threshold=threshold,
+                min_dot_mm=min_dot_mm,
+                slug=params.get("slug"),
+            )
+        except artwork.ArtworkError as e:
+            raise RpcError(ERR_PARAMS, str(e)) from e
         try:
             result = artwork.prepare_job(
                 self.roots,
@@ -879,15 +945,17 @@ class Daemon:
                 machine_id=params.get("machine_id"),
                 material=params.get("material") or "wood",
                 material_id=params.get("material_id"),
-                thickness_mm=params.get("thickness_mm"),
-                size_mm=params.get("size_mm"),
+                thickness_mm=checked["thickness_mm"],
+                size_mm=checked["size_mm"],
                 mode=params.get("mode"),
-                threshold=int(params.get("threshold", 128)),
-                min_dot_mm=float(params.get("min_dot_mm", artwork.DEFAULT_MIN_DOT_MM)),
+                threshold=threshold,
+                min_dot_mm=checked["min_dot_mm"],
                 slug=params.get("slug"),
             )
         except artwork.ArtworkError as e:
             raise RpcError(ERR_PARAMS, str(e)) from e
+        except KeyError as e:
+            raise RpcError(ERR_NOT_FOUND, str(e)) from e
         job_id = result["job_id"]
         try:
             prog = self.arm_job(job_id)

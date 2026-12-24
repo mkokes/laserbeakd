@@ -220,7 +220,10 @@ as a `feed_below_min_feed` preflight issue, a `result.warnings` entry, a `previe
 a `; WARNING:` line in the G-code header (a feed above `feed_max` is clamped down and
 flagged the same way).
 `preview` returns the PNG + bbox verdict + a preflight issue list ("N issues found":
-open paths, sub-minimum dots, out-of-bounds bbox, long jobs).
+open paths, sub-minimum dots, out-of-bounds bbox, long jobs). Request parameters are
+validated before a job folder is created: a bad type or out-of-range value (e.g. a
+non-numeric `size_mm`) is a `-32602` params error naming the field, and a rejected or
+failed prepare never leaves an orphan job folder behind.
 
 ## Tests
 
