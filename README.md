@@ -131,9 +131,13 @@ lost") until the port is re-attached.
 
 The streamer's `ok` wait is motion-aware: in laser mode (`$32=1`) GRBL withholds the `ok`
 for a planner-synced line (`M3`/`M4`/`M5`, an `S` change, or a `G0`↔`G1` switch with the
-beam on) until the planner has drained, so the wait for such a line is the base
-`stream_timeout` plus the estimated execution time of the motion already sent (segment
-time from the G-code geometry and feed). That estimate is capped at the larger of a full
+beam on) until the planner has drained, and it also withholds the `ok` of any line its
+16-block planner cannot buffer yet. So the wait for any line that still has motion queued
+behind it is the base `stream_timeout` plus the estimated execution time of that motion
+(segment time from the G-code geometry and feed); the planner-synced case is the one whose
+`ok` always waits for the whole planner to empty. A slow vector job of consecutive `G1`
+lines whose blocks are longer than `stream_timeout` (e.g. 2 mm at F20 = 6 s) therefore
+does not time out on a healthy burn. That estimate is capped at the larger of a full
 bed traversal at the profile's `min_feed_mm_per_min` and the job's own queued motion time
 at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling — so
 dead-board detection is bounded on every profile, and a legitimate slow-feed job is not

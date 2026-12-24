@@ -96,7 +96,7 @@ class GrblDeviceError(GrblError):
 
 
 class GrblWaitAbort(GrblError):
-    """A watchdog rule tripped while waiting for the ok of a planner-synced line.
+    """A watchdog rule tripped while waiting for the ok of a line with queued motion.
 
     `reason` is the same reason string the between-line watchdog uses (`laser_on_no_motion`),
     so the caller runs the identical intervention (feed hold -> M5 -> soft reset).
@@ -788,7 +788,7 @@ class GrblStreamer:
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
         # LBK-27: how often the extended (motion-aware) ok-wait polls `?` to keep the
-        # beam-on/no-motion rule alive while it waits for a planner-synced `ok`
+        # beam-on/no-motion rule alive while it waits for an `ok` whose motion is queued
         self.sync_poll_s = float(sync_poll_s)
         # LBK-32: total extension cap + the rate that counts as real head motion.
         # LBK-43: the configured base cap is kept apart from the per-job derived cap
@@ -875,7 +875,12 @@ class GrblStreamer:
         The ok-wait is motion-aware: a laser-mode planner-synced line (`M3`/`M4`/`M5`,
         S change, G0<->G1 switch with the beam on) is acknowledged only once the planner
         has drained, so its wait adds the estimated queued motion time to the base
-        timeout. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
+        timeout. LBK-45 / D5-7: the same extended wait applies to ANY line that still has
+        queued motion behind it — GRBL withholds the `ok` of a line its 16-block planner
+        cannot buffer yet, so a slow vector job of consecutive G1 lines whose blocks are
+        longer than `stream_timeout` would otherwise time out on a healthy burn; the
+        planner-synced case is the subset whose `ok` is always withheld until the planner
+        empties. `allow_sync_wait=False` keeps the flat timeout (safety interventions).
 
         LBK-27: during the extended wait the streamer polls `?` every `sync_poll_s` and
         parses the `<...>` reports interleaved with the still-withheld `ok`. This loop is
@@ -904,15 +909,25 @@ class GrblStreamer:
         self._malformed_run = 0
         sync = self.motion is not None and self.motion.note(line, now)
         extra = 0.0
-        if sync and allow_sync_wait:
-            extra = self.motion.remaining(now) + self.sync_margin_s
+        if allow_sync_wait and self.motion is not None:
+            # LBK-45 / D5-7: motion-aware for any line whose motion is still queued, not
+            # only for planner-synced ones — GRBL withholds the ok of a line it cannot
+            # buffer yet (full 16-block planner), so a slow vector job of consecutive G1
+            # lines with blocks longer than stream_timeout would otherwise time out on a
+            # healthy burn. A planner-synced line is the subset whose ok always waits for
+            # the whole planner to drain (extra = margin even with nothing queued).
+            queued = self.motion.remaining(now)
+            if sync or queued > 0.0:
+                extra = queued + self.sync_margin_s
         self._write((line + self.line_ending).encode("ascii"))
         start = time.monotonic()
         deadline = start + self.timeout + extra
         reset_gen = self._reset_generation
         messages: list[str] = []
         # Poll `?` only inside an extended (motion-aware) wait and only when the caller
-        # gave us an observer: flat waits and safety interventions never poll.
+        # gave us an observer: flat waits and safety interventions never poll. LBK-45:
+        # "extended" now covers any line with queued motion, so the beam-on/no-motion
+        # rule also guards a slow vector line whose ok is withheld by a full planner.
         poll_s = self.sync_poll_s if (status_observer is not None and extra > 0.0) else 0.0
         next_poll: float | None = (time.monotonic() + poll_s) if poll_s > 0.0 else None
         # LBK-32: hard ceiling on the total wait when motion evidence keeps extending it

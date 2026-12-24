@@ -497,3 +497,127 @@ def test_parked_no_position_board_reporting_fs300_is_bounded_by_the_base_cap(tmp
     assert b"!" in _written(h) and b"\x18" in _written(h)
     assert b"?" in _written(h)
     assert d._homed is False
+
+
+# --------------------------------------------------------------------------- #
+# LBK-45 / D5-7: the motion-aware ok-wait covers any line with queued motion
+# --------------------------------------------------------------------------- #
+# A slow VECTOR job: consecutive G1 lines at F20, each 2 mm = 6 s of motion — longer
+# than stream_timeout (0.1 s in these tests, 5 s at production default). The fake models
+# GRBL's 16-block planner, so the 17th line's ok is withheld until a block finishes.
+SLOW_VECTOR_LINES = (
+    ["G21", "G90", "M5", "G0 X1.000 Y1.000", "M3 S150", "G1 F20"]
+    + [f"G1 X{1.0 + 2.0 * i:.3f} Y1.000" for i in range(1, 21)]
+    + ["M5"]
+)
+SLOW_VECTOR_JOB = "\n".join(SLOW_VECTOR_LINES) + "\n"
+
+
+def test_slow_vector_job_of_long_g1_lines_completes_without_ok_timeout(tmp_path):
+    h = Harness(
+        tmp_path,
+        fake_cls=MovingFake,
+        fake_kwargs={
+            "laser_sync": True,
+            "planner_blocks": 16,  # GRBL's 16-block planner
+            "run_spindle": 150,
+            "run_feed": 20,
+            "advance_mm_per_s": 20 / 60.0,  # the head at the commanded F20
+            "planner_time_scale": 0.03,  # a 6 s F20 block takes 0.18 s in the fake
+        },
+        stream_timeout=0.1,  # shorter than one block: the old flat wait timed out
+        watchdog_interval=0.05,
+    )
+    d, s, job = h.start_stream(gcode=SLOW_VECTOR_JOB)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=30)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 12.0, f"the vector job took {elapsed:.2f}s"
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done" and d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == len(SLOW_VECTOR_LINES)
+    assert d._last_job["errors"] == []
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev and "ok_timeout" not in ev
+    assert d._homed is True
+    # the wait for the blocked line was extended (and the in-wait poll ran)
+    assert b"?" in _written(h)
+
+
+def test_slow_vector_job_with_a_parked_head_still_trips_bounded(tmp_path):
+    # same full-planner vector job on a parked head with the beam on: the extended wait
+    # is still guarded by the in-wait no-motion rule and trips bounded
+    h = Harness(
+        tmp_path,
+        fake_kwargs={
+            "laser_sync": True,
+            "planner_blocks": 16,
+            "run_spindle": 150,
+            "run_feed": 20,
+            "planner_time_scale": 0.03,
+        },
+        stream_timeout=0.1,
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=2.0,
+        in_wait_no_motion_s=0.4,
+    )
+    d, s, job = h.start_stream(gcode=SLOW_VECTOR_JOB)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=20)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 3.0, f"the parked head took {elapsed:.2f}s to trip"
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=G1 X" in ev
+    assert "ok_timeout" not in ev, "the intervention must happen inside the extended wait"
+    assert b"!" in _written(h) and b"\x18" in _written(h)
+    assert d._homed is False
+    rec = [a for a in _audit(h) if a["action"] == "intervene"][-1]
+    motion = rec["args"]["motion"]
+    assert motion["moved"] is False
+    assert motion["expected_rate_mm_s"] == pytest.approx(20 / 60.0, abs=1e-3)
+    assert motion["required_rate_mm_s"] == pytest.approx(0.15, abs=1e-3)
+
+
+def test_dead_board_on_a_moving_line_wait_still_times_out_bounded():
+    # streamer-level: a non-synced G1 line with 0.4 s of queued motion on a silent board.
+    # The wait is extended by the queued motion (0.2 timeout + 0.4 budget + 0.05 margin =
+    # 0.65 s) and is still bounded — no status samples arrive, so nothing extends it.
+    conn = FakeGrblSerial(boot_noise=[], stall_after=0)
+    s = GrblStreamer(
+        conn, timeout=0.2, max_queued_motion_s=0.4, sync_margin_s=0.05,
+        sync_poll_s=0.02, max_sync_extension_s=0.1,
+    )
+    conn.reset_input_buffer()
+    s.motion.note("M3 S150")
+    s.motion.note("G1 F300")
+    s.motion.note("G1 X1.000 Y0.000")  # 1 mm at F300 = 0.2 s
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        # a plain motion line (not planner-synced) with queued motion behind it
+        s.send_line("G1 X2.000 Y0.000", status_observer=lambda st: None)
+    elapsed = time.monotonic() - t0
+    base = 0.2 + 0.4 + 0.05
+    assert elapsed >= base - 0.05, f"wait ended before the queued-motion budget: {elapsed:.2f}s"
+    assert elapsed < base + 0.1 + 0.5, f"dead-board wait was not bounded: {elapsed:.2f}s"
+    assert b"?" in b"".join(conn.written), "the in-wait poll must run for a moving line"
+
+
+def test_flat_wait_for_a_line_with_no_queued_motion_is_unchanged():
+    # a G-code line with no motion queued keeps the flat stream_timeout: nothing to wait
+    # for, nothing to poll
+    conn = FakeGrblSerial(boot_noise=[], stall_after=0)
+    s = GrblStreamer(conn, timeout=0.2, max_queued_motion_s=5.0, sync_margin_s=0.05,
+                     sync_poll_s=0.02)
+    conn.reset_input_buffer()
+    seen: list[dict] = []
+    t0 = time.monotonic()
+    with pytest.raises(GrblTimeout):
+        s.send_line("G21", status_observer=lambda st: seen.append(st))
+    elapsed = time.monotonic() - t0
+    assert elapsed < 0.6
+    assert seen == [] and b"?" not in b"".join(conn.written)

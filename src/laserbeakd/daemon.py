@@ -1516,8 +1516,9 @@ class Daemon:
         """Apply the beam-on / no-motion rule to one controller status sample.
 
         Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
-        means the same thing whether the daemon is between lines or waiting for a
-        planner-synced `ok`. Returns (reason, moved).
+        means the same thing whether the daemon is between lines or waiting for an
+        extended (motion-aware) `ok` — LBK-45: any line with queued motion, not only a
+        planner-synced one. Returns (reason, moved).
 
         LBK-32: `moved` is positive evidence of *meaningful* progress — the head advanced
         by at least `MIN_PROGRESS_DISPLACEMENT_MM` and at a sufficient rate since the last
