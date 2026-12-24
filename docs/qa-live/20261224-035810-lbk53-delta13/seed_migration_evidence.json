@@ -1,0 +1,24 @@
+{
+  "pass": true,
+  "seed1_rc": 0,
+  "seed1_stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+  "seed2_rc": 0,
+  "seed2_stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+  "before_seed1": {
+    "mtime": 1798106128.9707394,
+    "size": 1044,
+    "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+  },
+  "after_seed1": {
+    "mtime": 1798106128.9707394,
+    "size": 1044,
+    "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+  },
+  "after_seed2": {
+    "mtime": 1798106128.9707394,
+    "size": 1044,
+    "sha256": "c08dbe8b99fc4d37f866bd1d307cd583190e2a0162260ccf4004039fe87fb1c1"
+  },
+  "mtime_unchanged": true,
+  "content_unchanged": true
+}

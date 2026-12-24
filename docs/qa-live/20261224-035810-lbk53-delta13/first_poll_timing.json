@@ -1,0 +1,43 @@
+{
+  "first_poll_after_attach_ms": 46.0,
+  "second_poll_ms": 7.9,
+  "overhead_for_ghash_resolution_ms": 38.1,
+  "timeout_occurred": false,
+  "poll1_status": {
+    "wpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wpos_source": "offsets",
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "machine_status": {
+      "state": "Idle",
+      "wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "wpos_source": "offsets",
+      "mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ],
+      "feed": 0.0,
+      "spindle": 0.0,
+      "fields": {
+        "Ov": "100,100,100"
+      }
+    }
+  },
+  "pass": true
+}
