@@ -512,3 +512,192 @@ def test_send_serial_lost_during_idle_wait_audits_both_and_chain_verifies(tmp_pa
     )
     ok, _msg = verify_audit_chain(audit_path)
     assert ok is True
+
+
+# --------------------------------------------------------------------------- #
+# D12-1: _drain_stale_rx must not block on empty RX buffer
+# --------------------------------------------------------------------------- #
+
+
+class _BlockingEmptyReadFake(FakeGrblSerial):
+    """Simulates pyserial.Serial(timeout=0.1): readline() sleeps timeout when RX is empty."""
+
+    def readline(self) -> bytes:
+        with self._lock:
+            if self._pending_ok_at is not None and time.monotonic() >= self._pending_ok_at:
+                self._pending_ok_at = None
+                self._drain_blocks()
+                self._out.append("ok")
+            has_data = bool(self._out)
+        if not has_data:
+            time.sleep(self.timeout)
+            return b""
+        return super().readline()
+
+
+class _BlockingLateDollarHashFake(_BlockingEmptyReadFake, _LateDollarHashFake):
+    """Blocking pyserial-like fake that also withholds $# until emit_late_dollar_hash()."""
+
+    pass
+
+
+def test_blocking_empty_read_does_not_add_per_line_timeout_latency(tmp_path):
+    """D12-1: streaming 13 lines on a blocking-empty-read port must not sleep 0.1s/line."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_BlockingEmptyReadFake,
+        fake_kwargs={"reset_on_open": False, "banner_on_nudge": False},
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    h.daemon.handle(s, "home", {})
+    job = h.make_job(SQUARE_13)
+    h.daemon.handle(s, "arm_job", {"job_id": job.job_id})
+    tok = h.mint("send", {"job_id": job.job_id})
+
+    t0 = time.monotonic()
+    out = h.daemon.handle(s, "send", {"job_id": job.job_id, "token": tok})
+    assert out["started"] is True
+    assert h.daemon.wait_for_job(timeout=5.0)
+    elapsed = time.monotonic() - t0
+
+    assert h.daemon._job is not None
+    assert h.daemon._job.state == "done"
+    assert elapsed < 0.5, f"13-line job took {elapsed:.3f}s (expected < 0.5s)"
+
+
+def test_blocking_fake_still_drains_late_ack_before_next_write(tmp_path):
+    """D12-1: late $# ack in RX buffer is still drained on a blocking port without extra stall."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_BlockingLateDollarHashFake,
+        fake_kwargs={"reset_on_open": False, "banner_on_nudge": False},
+        stream_timeout=0.08,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["wpos_source"] == "fallback"
+    assert h.fakes[0]._dollar_hash_seen is True
+
+    h.fakes[0].emit_late_dollar_hash()
+    assert h.daemon._streamer is not None
+
+    t0 = time.monotonic()
+    res = h.daemon._streamer.send_line("G21")
+    elapsed = time.monotonic() - t0
+
+    assert res["ok"] is True
+    assert not any("[G54:" in m for m in res["messages"])
+    assert elapsed < 0.08, f"send_line after late ack took {elapsed:.3f}s"
+
+
+# --------------------------------------------------------------------------- #
+# D12-2: _resync_after_timeout consumes late reply inside 0.25s resync window
+# --------------------------------------------------------------------------- #
+
+
+class _DelayedInWindowDollarHashFake(_LateDollarHashFake):
+    """Emits the late $# reply after offset_query_timeout_s but inside the 0.25s resync window."""
+
+    def __init__(self, *, reply_after_s: float = 0.08, **kw):
+        super().__init__(**kw)
+        self._reply_after_s = reply_after_s
+        self._timer: threading.Timer | None = None
+
+    def _process(self, line: str) -> None:
+        if line.strip().upper() == "$#":
+            self._dollar_hash_seen = True
+            self._timer = threading.Timer(self._reply_after_s, self.emit_late_dollar_hash)
+            self._timer.daemon = True
+            self._timer.start()
+            return
+        super()._process(line)
+
+    def close(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        super().close()
+
+
+def test_resync_after_timeout_consumes_late_reply_inside_window(tmp_path):
+    """D12-2: late $# reply arriving inside 0.25s resync window is drained by resync itself."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_DelayedInWindowDollarHashFake,
+        fake_kwargs={"reply_after_s": 0.08, "reset_on_open": False, "banner_on_nudge": False},
+        stream_timeout=0.5,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+    assert h.daemon._streamer is not None
+    h.daemon._streamer.offset_query_timeout_s = 0.04
+
+    gs = h.daemon.handle(s, "get_status", {})
+    assert gs["wpos_source"] == "fallback"
+    assert h.fakes[0]._dollar_hash_seen is True
+
+    # Without any subsequent write/pre-write drain, resync itself must have consumed the reply
+    # and cleared stream_desynced.
+    assert h.daemon._streamer.stream_desynced is False
+    assert h.fakes[0].in_waiting == 0
+
+
+# --------------------------------------------------------------------------- #
+# D12-4: soft_reset does not re-pay $# timeout when last WCO source was fallback
+# --------------------------------------------------------------------------- #
+
+
+def test_soft_reset_does_not_re_query_dollar_hash_after_fallback(tmp_path):
+    """D12-4: after fallback on silent-$# board, soft_reset must not re-query $# on next status."""
+    h = Harness(
+        tmp_path,
+        fake_cls=_SilentDollarHashFake,
+        fake_kwargs={"reset_on_open": False, "banner_on_nudge": False},
+        stream_timeout=0.08,
+    )
+    s = h.session("machine")
+    h.daemon.handle(s, "attach", {"port": "FAKE"})
+
+    gs1 = h.daemon.handle(s, "get_status", {})
+    assert gs1["wpos_source"] == "fallback"
+    assert sum(1 for w in h.fakes[0].written if b"$#" in w) == 1
+
+    assert h.daemon._streamer is not None
+    h.daemon._streamer.soft_reset()
+
+    t0 = time.monotonic()
+    gs2 = h.daemon.handle(s, "get_status", {})
+    elapsed = time.monotonic() - t0
+
+    assert gs2["wpos_source"] == "fallback"
+    assert gs2["wpos"] == [10.0, 20.0, 0.0]
+    assert sum(1 for w in h.fakes[0].written if b"$#" in w) == 1
+    assert h.daemon._streamer.stream_desynced is False
+    assert elapsed < 0.08
+
+
+# --------------------------------------------------------------------------- #
+# D12-5: frame_idle_wait_bound_s guards null / malformed bbox values
+# --------------------------------------------------------------------------- #
+
+
+def test_frame_idle_wait_bound_handles_null_and_malformed_bbox_values():
+    """D12-5: null or non-numeric bbox coordinates fall back cleanly instead of raising TypeError."""
+    prof = MachineProfile.from_dict(T1_PRO_DICT)
+    expected_default = frame_idle_wait_bound_s(prof, None)
+
+    null_all = frame_idle_wait_bound_s(
+        prof, {"bbox": {"x_min": None, "y_min": None, "x_max": None, "y_max": None}}
+    )
+    assert null_all == expected_default
+
+    partial = frame_idle_wait_bound_s(
+        prof, {"bbox": {"x_min": None, "y_min": 0.0, "x_max": "bad", "y_max": 10.0}}
+    )
+    assert partial >= DEFAULT_IDLE_WAIT_TIMEOUT_S
+    assert partial <= MAX_IDLE_WAIT_TIMEOUT_S
+
+    non_dict = frame_idle_wait_bound_s(prof, {"bbox": ["bad"]})
+    assert non_dict == expected_default

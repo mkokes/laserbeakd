@@ -898,6 +898,15 @@ class GrblStreamer:
         """True when an offset query timed out without a late ack being drained."""
         return self._stream_desynced
 
+    def _rx_bytes_waiting(self) -> int | None:
+        waiting = getattr(self.conn, "in_waiting", None)
+        if waiting is None:
+            return None
+        try:
+            return int(waiting)
+        except (TypeError, ValueError):
+            return None
+
     def _drain_stale_rx(self) -> bool:
         """Drain any already-buffered lines before writing a new command.
 
@@ -905,6 +914,8 @@ class GrblStreamer:
         """
         saw_ack = False
         while True:
+            if self._rx_bytes_waiting() == 0:
+                break
             ln = self._read_line()
             if not ln:
                 break
@@ -926,6 +937,9 @@ class GrblStreamer:
         deadline = time.monotonic() + max(0.0, wait_s)
         saw_ack = self._drain_stale_rx()
         while not saw_ack and time.monotonic() < deadline:
+            if self._rx_bytes_waiting() == 0:
+                time.sleep(0.005)
+                continue
             ln = self._read_line()
             if not ln:
                 time.sleep(0.005)
@@ -1336,9 +1350,11 @@ class GrblStreamer:
             self._reset_generation += 1
             self._reset_at = time.monotonic()
         self._write(b"\x18")
+        was_fallback = self._last_wco_source == "fallback"
         self._last_wco = None
         self._last_wco_source = None
-        self._wco_queried = False
+        if not was_fallback:
+            self._wco_queried = False
         self._stream_desynced = False
         self._job_extension_used_s = 0.0
         if self.motion is not None:

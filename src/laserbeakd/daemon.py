@@ -502,11 +502,23 @@ def frame_idle_wait_bound_s(
 ) -> float:
     """D9-9: derive `send`'s Idle-wait bound from the job's frame G0 travel at rapid feed."""
     wa = profile.work_area
-    bbox = (result or {}).get("bbox") or {}
-    x0 = float(bbox.get("x_min", wa.margin_mm))
-    y0 = float(bbox.get("y_min", wa.margin_mm))
-    x1 = float(bbox.get("x_max", wa.x - wa.margin_mm))
-    y1 = float(bbox.get("y_max", wa.y - wa.margin_mm))
+    raw_bbox = (result or {}).get("bbox")
+    bbox = raw_bbox if isinstance(raw_bbox, dict) else {}
+
+    def _coord(key: str, default: float) -> float:
+        val = bbox.get(key)
+        if val is None or isinstance(val, bool):
+            return float(default)
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return float(default)
+        return f if math.isfinite(f) else float(default)
+
+    x0 = _coord("x_min", wa.margin_mm)
+    y0 = _coord("y_min", wa.margin_mm)
+    x1 = _coord("x_max", wa.x - wa.margin_mm)
+    y1 = _coord("y_max", wa.y - wa.margin_mm)
     path_mm = 2.0 * math.hypot(x0, y0) + 2.0 * (abs(x1 - x0) + abs(y1 - y0))
     gs = profile.grbl_settings or {}
     rates = [
