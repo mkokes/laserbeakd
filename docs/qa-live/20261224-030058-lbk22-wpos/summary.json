@@ -1,0 +1,254 @@
+{
+  "timestamp": "20261224-030058",
+  "commit": "dbe90ea",
+  "branch": "fix/followups-22-50-24-25",
+  "results": {
+    "step0_raw_ghash": {
+      "raw_G": {
+        "command": "$G",
+        "total_elapsed_ms": 7.7,
+        "lines": [
+          "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F300 S150]",
+          "ok"
+        ],
+        "timings": [
+          {
+            "line": "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F300 S150]",
+            "elapsed_ms": 7.61
+          },
+          {
+            "line": "ok",
+            "elapsed_ms": 7.69
+          }
+        ]
+      },
+      "raw_hash": {
+        "command": "$#",
+        "total_elapsed_ms": 27.93,
+        "lines": [
+          "[G54:0.000,0.000,0.000]",
+          "[G55:0.000,0.000,0.000]",
+          "[G56:0.000,0.000,0.000]",
+          "[G57:0.000,0.000,0.000]",
+          "[G58:0.000,0.000,0.000]",
+          "[G59:0.000,0.000,0.000]",
+          "[G28:0.000,0.000,0.000]",
+          "[G30:0.000,0.000,0.000]",
+          "[G92:0.000,0.000,0.000]",
+          "[TLO:0.000]",
+          "[PRB:0.000,0.000,0.000:0]",
+          "ok"
+        ],
+        "timings": [
+          {
+            "line": "[G54:0.000,0.000,0.000]",
+            "elapsed_ms": 6.19
+          },
+          {
+            "line": "[G55:0.000,0.000,0.000]",
+            "elapsed_ms": 8.88
+          },
+          {
+            "line": "[G56:0.000,0.000,0.000]",
+            "elapsed_ms": 11.66
+          },
+          {
+            "line": "[G57:0.000,0.000,0.000]",
+            "elapsed_ms": 14.65
+          },
+          {
+            "line": "[G58:0.000,0.000,0.000]",
+            "elapsed_ms": 14.83
+          },
+          {
+            "line": "[G59:0.000,0.000,0.000]",
+            "elapsed_ms": 17.32
+          },
+          {
+            "line": "[G28:0.000,0.000,0.000]",
+            "elapsed_ms": 20.06
+          },
+          {
+            "line": "[G30:0.000,0.000,0.000]",
+            "elapsed_ms": 22.76
+          },
+          {
+            "line": "[G92:0.000,0.000,0.000]",
+            "elapsed_ms": 25.38
+          },
+          {
+            "line": "[TLO:0.000]",
+            "elapsed_ms": 25.5
+          },
+          {
+            "line": "[PRB:0.000,0.000,0.000:0]",
+            "elapsed_ms": 27.89
+          },
+          {
+            "line": "ok",
+            "elapsed_ms": 27.92
+          }
+        ]
+      }
+    },
+    "step1_daemon": {
+      "popen_pid": 38336,
+      "info": {
+        "host": "127.0.0.1",
+        "port": 54173,
+        "pid": 40368,
+        "admin_port": 54172
+      },
+      "started_line": {
+        "host": "127.0.0.1",
+        "port": 64473,
+        "pid": 34284,
+        "admin_port": 64472
+      },
+      "stdout": "daemon-live.stdout.log",
+      "stderr": "daemon-live.stderr.log",
+      "startup_line": "{\"host\": \"127.0.0.1\", \"port\": 64473, \"pid\": 34284, \"admin_port\": 64472}\n{\"host\": \"127.0.0.1\", \"port\": 54173, \"pid\": 40368, \"admin_port\": 54172}",
+      "stderr_bytes": 0
+    },
+    "step1_grant": {
+      "rc": 0,
+      "stdout": {
+        "level": "machine",
+        "session_id": "c00025bc4970"
+      },
+      "stderr": ""
+    },
+    "step2_probe": {
+      "pass": true,
+      "elapsed_s": 2.339,
+      "banner": "Grbl 1.1h",
+      "banner_source": "soft_reset",
+      "version": "1.1h.20261006:",
+      "producer": "THMG LS WIFI V1.1",
+      "options": "VPH,63,512",
+      "info": {
+        "MSG": "Mode=AP:SSDI=hanboost_49374:IP=192.168.4.1:MAC=20-E7-C8-18-DE-C1",
+        "PRODUCER": "THMG LS WIFI V1.1",
+        "VER": "1.1h.20261006:",
+        "OPT": "VPH,63,512"
+      },
+      "settings_count": 53
+    },
+    "step3_timing": {
+      "first_poll_after_attach_ms": 45.4,
+      "second_poll_ms": 8.26,
+      "overhead_for_ghash_resolution_ms": 37.14,
+      "timeout_occurred": false,
+      "poll1_status": {
+        "wpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mpos": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "machine_status": {
+          "state": "Idle",
+          "wpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "mpos": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "fs": [
+            0.0,
+            0.0
+          ],
+          "feed": 0.0,
+          "spindle": 0.0,
+          "fields": {
+            "Ov": "100,100,100"
+          }
+        }
+      }
+    },
+    "step4_wpos_resolution": {
+      "pass": true,
+      "attach_elapsed_s": 1.609,
+      "home_elapsed_s": 1.778,
+      "state": "Idle",
+      "top_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "top_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_status_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_status_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "wpos_non_null": true,
+      "wpos_matches_origin": true
+    },
+    "step5_smoke_burn": {
+      "pass": true,
+      "job_id": "20261224-030107-lbk22-wpos-burn1",
+      "state": "done",
+      "lines_ok": 13,
+      "lines_total": 13,
+      "end_state": "Idle",
+      "duration_s": 10.293,
+      "idle_gate_blocked_s": 5.882
+    },
+    "step6_status_after_job": {
+      "pass": true,
+      "state": "Idle",
+      "top_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "top_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_wpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "machine_mpos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fs": [
+        0.0,
+        0.0
+      ]
+    },
+    "step7_shutdown_and_audit": {
+      "pass": true,
+      "shutdown_elapsed_s": 0.002,
+      "process_exit_s": 0.957,
+      "json_removed_s": 0.0,
+      "audit_ok": true,
+      "audit_records": 296,
+      "final_raw_status": "<Idle|MPos:0.000,0.000,0.000|FS:0,0>"
+    }
+  },
+  "overall_pass": true
+}

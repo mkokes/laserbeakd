@@ -562,3 +562,29 @@ Verification of follow-up fixes across LBK-22, LBK-24, LBK-25:
 4. LBK-25 seed migration verified live: flips `reset_on_open` to `false` and is idempotent on repeat runs.
 5. **Defect LBK-22-F1:** `get_status` returns `"wpos": null` on real hardware because `$10=1` status reports omit `WCO:`, and `_last_wco` is initialized to `None`. Per Mantis gatekeeper rules, production code is not touched; defect report and root cause documented above for resolution by `cody`.
 
+## Live T1 Pro Re-Verification — LBK-22 wpos Resolution ($G / $#) (fix/followups-22-50-24-25 @ dbe90ea)
+
+**Date:** 2026-12-24 (03:00–03:02 local)  
+**Tester:** Mantis (Lead QA Engineer)  
+**Branch:** `fix/followups-22-50-24-25` (commit `dbe90ea`), clean tree  
+**Hardware:** Hanboost T1 Pro — `USB-SERIAL CH340 (COM9)`, VID:PID `1A86:7523`, GRBL 1.1h vendor fork (`THMG LS WIFI V1.1`), 115200 baud, 55x55 mm bed  
+**Evidence Folder:** [`docs/qa-live/20261224-030058-lbk22-wpos/`](qa-live/20261224-030058-lbk22-wpos/)
+
+Verification of LBK-22-F1 remediation and D11-1 audit follow-up:
+- **LBK-22-F1:** `get_status` now queries `$G` + `$#` once per attachment to resolve work coordinate offsets when `$10=1` omits `WCO:`. Verified live: `wpos` is now non-null (`[0.0, 0.0, 0.0]` at origin).
+- **D11-1 Characterisation:** Controller answers `$G` in **7.70 ms** and `$#` in **27.93 ms**. First `get_status` poll after attach completes in **45.40 ms** (adding only 37.14 ms overhead over cached polls), with zero stream timeout stall and zero late-ok / ack-shift.
+- **Smoke Burn:** 10×10 mm square (13 lines, S150, F300, 1 pass). Frame → immediate send waited **5.882 s** on the Idle gate, then streamed to completion: `lines_ok: 13/13`, `end_state: Idle`, `duration_s: 10.293`. Post-burn `wpos` remained consistent at `[0.0, 0.0, 0.0]`.
+- **Shutdown & Audit:** Clean admin shutdown in **0.002 s**, daemon exited in **0.957 s**, COM9 released cleanly, audit chain verified with **296 records**.
+
+### Step-by-step results
+
+| # | Step / Feature | Result | Captured evidence |
+|---|---|---|---|
+| 1 | `probe` → `attach` → `home`; `get_status` `wpos` resolution (LBK-22-F1) | **PASS** | `probe("COM9")` in **2.339 s** (`ok: true`, `version: "1.1h.20261006:"`, `producer: "THMG LS WIFI V1.1"`). `attach` in **1.609 s**, `home` in **1.778 s**. `get_status` returned non-null **`wpos: [0.0, 0.0, 0.0]`** (both top-level and `machine_status.wpos`), matching `mpos: [0.0, 0.0, 0.0]`. Evidence: `status_wpos.json`. |
+| 2 | D11-1: `$G` / `$#` timing and first-poll latency | **PASS** | Controller raw serial: `$G` answered in **7.70 ms** (`[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F300 S150]`), `$#` answered in **27.93 ms** (`[G54:0.000,0.000,0.000]`). In daemon, first `get_status` poll took **45.40 ms** vs **8.26 ms** cached poll (**37.14 ms** overhead). Zero stream timeout, zero late-ok / ack-shift. Evidence: `ghash_raw_replies.json`, `first_poll_timing.json`. |
+| 3 | Smoke burn: frame → immediate send (Idle wait) → job completion | **PASS** | Job `20261224-030107-lbk22-wpos-burn1`: 13 lines, bbox 22.5–32.5 mm. Called `frame()`, then immediately called `send()`. `send()` blocked for **5.882 s** on Idle gate, then completed: **`state: done`**, **`lines_ok: 13/13`**, **`end_state: Idle`**, `duration_s: 10.293`. Post-burn `get_status`: **`wpos: [0.0, 0.0, 0.0]`**, `mpos: [0.0, 0.0, 0.0]`, beam off (`fs: [0.0, 0.0]`). Evidence: `result.json`, `evidence.log`, `status_wpos_after.json`. |
+| 4 | Final cleanup: audit chain, shutdown, port release | **PASS** | `verify_audit_chain` returned `(True, "ok")` with **296 records**. Admin RPC `shutdown` in **0.002 s**. Daemon pid 40368 exited in **0.957 s**; `daemon.json` removed (0.0 s). Post-exit raw serial query on COM9: `<Idle\|MPos:0.000,0.000,0.000\|FS:0,0>` (beam off, port released). Evidence: `audit_verify.json`. |
+
+**Overall Verdict: PASSED.** Defect LBK-22-F1 is resolved on live hardware; `$G` / `$#` resolution is fast and robust; Idle-gate burn path completes cleanly.
+
+
