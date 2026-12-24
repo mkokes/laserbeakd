@@ -488,6 +488,11 @@ def test_extension_cap_does_not_ratchet_across_jobs_on_one_attachment(tmp_path):
     assert d._streamer.max_sync_extension_s > 200.0
     assert d._streamer.base_sync_extension_s == 60.0, "the base cap must not be ratcheted"
 
+    # Seed the fake as already-settled after `big` (laser_sync=False leaves 60s in planner)
+    h.fakes[0]._planner_s = 0.0
+    h.fakes[0]._blocks.clear()
+    h.fakes[0]._motion_running = False
+    h.fakes[0].state = "Idle"
     small_motion = job_motion_time_s(small.splitlines(), prof)
     run(small, "small")
     assert small_motion == pytest.approx(1.09, abs=0.05)

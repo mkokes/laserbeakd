@@ -156,6 +156,12 @@ class ProbeResult:
         return d
 
 
+def is_paused_state(state: Any) -> bool:
+    """True when GRBL reports a feed Hold or Door safety pause (head stopped)."""
+    s = str(state or "")
+    return s.startswith("Hold") or s.startswith("Door")
+
+
 def parse_status(line: str) -> dict[str, Any]:
     """Parse `<Idle|WPos:1.000,2.000,0.000|FS:0,0|Pn:XYZ>` into a dict."""
     s = line.strip()
@@ -189,6 +195,15 @@ def parse_status(line: str) -> dict[str, Any]:
             out["spindle"] = float(sp)
         else:
             out["fields"][key] = val
+    if out["wpos"] is None and out["mpos"] is not None and "WCO" in out["fields"]:
+        try:
+            wco = [float(x) for x in str(out["fields"]["WCO"]).split(",")]
+            if len(wco) >= len(out["mpos"]):
+                out["wpos"] = [
+                    round(m - w, 6) for m, w in zip(out["mpos"], wco, strict=False)
+                ]
+        except ValueError:
+            pass
     return out
 
 
@@ -530,13 +545,20 @@ def probe(
         while _read_line(conn):
             pass
 
-        # $I → [KEY:VALUE]... ok (ignore a stray ok that arrives before any info line)
+        # $I → [KEY:VALUE]... ok (ignore stray ok / boot [MSG:...] before VER/OPT lines)
         write_line("$I")
         info_lines: list[str] = []
+
+        def _has_ver_or_opt() -> bool:
+            for x in info_lines:
+                m = _INFO_RE.match(x.strip())
+                if m and m.group(1).upper() in ("VER", "OPT"):
+                    return True
+            return False
+
         found, line = _read_until(
             conn,
-            lambda ln: ln.strip() == "ok"
-            and any(_INFO_RE.match(x.strip()) for x in info_lines),
+            lambda ln: ln.strip() == "ok" and _has_ver_or_opt(),
             timeout,
             sink=info_lines,
         )
@@ -827,6 +849,8 @@ class GrblStreamer:
         self.timeout = timeout
         self.line_ending = line_ending
         self.last_status: dict[str, Any] | None = None
+        self._last_wco: list[float] | None = None
+        self._wco_queried: bool = False
         self.messages: list[str] = []
         self.sync_margin_s = float(sync_margin_s)
         self.abort_grace_s = float(abort_grace_s)
@@ -857,6 +881,11 @@ class GrblStreamer:
         self._reset_at: float | None = None
 
     # --- low level ---
+    @property
+    def reset_generation(self) -> int:
+        """Monotonic counter incremented on every abort / signal soft reset."""
+        return self._reset_generation
+
     @property
     def max_sync_extension_s(self) -> float:
         """Total extension cap (s) of the ok-wait currently applied (LBK-32 / LBK-43)."""
@@ -1037,9 +1066,10 @@ class GrblStreamer:
                             ) from e
                         continue
                     self._malformed_run = 0
+                    self._apply_wco(st, query_if_missing=False)
                     self.last_status = st
                     now = time.monotonic()
-                    hold = str(st.get("state", "")).startswith("Hold")
+                    hold = is_paused_state(st.get("state"))
                     expected = self.expected_rate_mm_s(now, hold=hold)
                     # LBK-40 / LBK-46: judge progress against the segment executing at `now`
                     if status_shows_motion(
@@ -1088,6 +1118,88 @@ class GrblStreamer:
                 on_progress(i + 1, len(items))
             yield res
 
+    @staticmethod
+    def _parse_active_wcs(messages: list[str]) -> str:
+        """Extract active work coordinate system (G54..G59) from `$G` `[GC:...]` output."""
+        for msg in messages:
+            m = _INFO_RE.match(msg.strip())
+            if m and m.group(1).upper() == "GC":
+                for tok in m.group(2).upper().split():
+                    if tok in ("G54", "G55", "G56", "G57", "G58", "G59"):
+                        return tok
+        return "G54"
+
+    @staticmethod
+    def _parse_work_offset(
+        messages: list[str], wcs: str, axis_count: int
+    ) -> list[float] | None:
+        """Extract `wcs` (+ `G92` if present) offset vector from `$#` output."""
+        wcs_vals: list[float] | None = None
+        g92_vals: list[float] | None = None
+        for msg in messages:
+            s = msg.strip()
+            if not (s.startswith("[") and s.endswith("]") and ":" in s):
+                continue
+            key, val = s[1:-1].split(":", 1)
+            key = key.strip().upper()
+            if key == wcs:
+                try:
+                    wcs_vals = [float(x) for x in val.split(",")]
+                except ValueError:
+                    pass
+            elif key == "G92":
+                try:
+                    g92_vals = [float(x) for x in val.split(",")]
+                except ValueError:
+                    pass
+        if wcs_vals is None or len(wcs_vals) < axis_count:
+            return None
+        if g92_vals is not None:
+            return [
+                round(wcs_vals[i] + (g92_vals[i] if i < len(g92_vals) else 0.0), 6)
+                for i in range(len(wcs_vals))
+            ]
+        return wcs_vals
+
+    def _resolve_wco_from_controller(self, axis_count: int) -> list[float]:
+        """Query `$G` + `$#` once per attachment to learn WCO when `$10=1` omits `WCO:`."""
+        self._wco_queried = True
+        fallback = [0.0] * axis_count
+        wcs = "G54"
+        try:
+            gc_res = self.send_line("$G", allow_sync_wait=False)
+            wcs = self._parse_active_wcs(gc_res.get("messages", []))
+        except GrblDeviceError:
+            pass
+        except GrblTimeout:
+            return fallback
+        try:
+            off_res = self.send_line("$#", allow_sync_wait=False)
+        except (GrblTimeout, GrblDeviceError):
+            return fallback
+        wco = self._parse_work_offset(off_res.get("messages", []), wcs, axis_count)
+        return wco if wco is not None else fallback
+
+    def _apply_wco(self, st: dict[str, Any], *, query_if_missing: bool) -> None:
+        """Populate `st['wpos']` from `WCO:` or cached/`$#` offset, falling back to `[0,0,0]`."""
+        if "WCO" in st["fields"]:
+            try:
+                self._last_wco = [float(x) for x in str(st["fields"]["WCO"]).split(",")]
+                self._wco_queried = True
+            except ValueError:
+                pass
+        if st["wpos"] is None and st["mpos"] is not None:
+            if query_if_missing and self._last_wco is None and not self._wco_queried:
+                state = str(st.get("state") or "")
+                if not state.startswith(("Run", "Hold", "Door", "Home", "Jog")):
+                    self._last_wco = self._resolve_wco_from_controller(len(st["mpos"]))
+            wco = self._last_wco if self._last_wco is not None else [0.0] * len(st["mpos"])
+            if len(wco) >= len(st["mpos"]):
+                st["wpos"] = [
+                    round(m - w, 6)
+                    for m, w in zip(st["mpos"], wco, strict=False)
+                ]
+
     # --- realtime ---
     def request_status(self) -> dict[str, Any]:
         """Send `?` (no newline) and parse the status report.
@@ -1110,6 +1222,7 @@ class GrblStreamer:
                     self.malformed_status += 1
                     continue
                 self._malformed_run = 0
+                self._apply_wco(st, query_if_missing=True)
                 self.last_status = st
                 return st
         raise GrblTimeout(f"no status report within {self.timeout}s")

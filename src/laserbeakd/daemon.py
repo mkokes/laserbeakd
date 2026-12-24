@@ -38,6 +38,7 @@ from laserbeakd.transport import (
     HeadProgress,
     MotionModel,
     evaluate_status_motion,
+    is_paused_state,
     probe,
     status_feed_mm_per_min,
     status_position,
@@ -79,6 +80,14 @@ class RpcError(Exception):
         self.code = code
         self.message = message
         self.data = data
+
+
+class _IdleGateRefusal(RpcError):
+    """Internal RpcError carrying the audit result for an Idle-gate refusal."""
+
+    def __init__(self, code: int, message: str, audit_result: str):
+        super().__init__(code, message)
+        self.audit_result = audit_result
 
 
 # JSON-RPC error codes used by the daemon
@@ -139,22 +148,31 @@ class TokenStore:
             }
         return token
 
-    def consume(self, token: str | None, kind: str, scope: Any) -> bool:
+    def _validate_locked(self, token: str | None, kind: str, scope: Any) -> bool:
         if not token:
             return False
         now = self._clock()
+        rec = self._tokens.get(token)
+        if rec is None:
+            return False
+        expires_at = rec.get("expires_at")
+        if expires_at is not None and now > expires_at:
+            del self._tokens[token]
+            return False
+        if rec["kind"] != kind:
+            return False
+        return self._scope_key(kind, rec["scope"]) == self._scope_key(kind, scope)
+
+    def check(self, token: str | None, kind: str, scope: Any) -> bool:
+        """Validate a token without consuming it."""
         with self._lock:
-            rec = self._tokens.get(token)
-            if rec is None:
+            return self._validate_locked(token, kind, scope)
+
+    def consume(self, token: str | None, kind: str, scope: Any) -> bool:
+        with self._lock:
+            if not self._validate_locked(token, kind, scope):
                 return False
-            expires_at = rec.get("expires_at")
-            if expires_at is not None and now > expires_at:
-                del self._tokens[token]
-                return False
-            if rec["kind"] != kind:
-                return False
-            if self._scope_key(kind, rec["scope"]) != self._scope_key(kind, scope):
-                return False
+            assert token is not None
             del self._tokens[token]
             return True
 
@@ -268,8 +286,9 @@ def _normalize_port(port: str) -> str:
     dereferences POSIX aliases (`/dev/serial/by-id/...` → the real tty) with `realpath`.
     """
     s = str(port).strip()
+    low = s.lower()
     for prefix in ("\\\\.\\", "//./", "\\\\?\\", "//?/", "\\.\\"):
-        if s.startswith(prefix):
+        if low.startswith(prefix):
             s = s[len(prefix) :]
             break
     if s.startswith("/"):
@@ -486,6 +505,8 @@ class Daemon:
         watchdog_no_motion_s: float = 2.0,
         min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
         in_wait_no_motion_s: float | None = None,
+        idle_wait_timeout_s: float = 10.0,
+        idle_poll_interval_s: float = 0.05,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
@@ -509,6 +530,8 @@ class Daemon:
         # it is treated as beam-on/no-motion. LBK-40: fallback only — the rule is
         # relative to the awaited motion's commanded feed when that is known.
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
+        self.idle_wait_timeout_s = float(idle_wait_timeout_s)
+        self.idle_poll_interval_s = float(idle_poll_interval_s)
         # LBK-40: last status sample's motion evidence (rate / required rate), attached to
         # the intervention audit record when the beam-on/no-motion rule trips.
         self._last_motion_sample: dict[str, Any] | None = None
@@ -519,6 +542,8 @@ class Daemon:
         self._job_folder: JobFolder | None = None
         self._stream_thread: threading.Thread | None = None
         self._aborted = False
+        self._abort_generation = 0
+        self._attach_generation = 0
         self._homed = False
         self._port: str | None = None
         self._streamer: GrblStreamer | None = None
@@ -634,6 +659,7 @@ class Daemon:
                 sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
             )
             self._port = port
+            self._attach_generation += 1
             self._homed = False
             self._last_machine_status = None
             self._serial_lost = False
@@ -650,6 +676,7 @@ class Daemon:
                     pass
             self._streamer = None
             self._port = None
+            self._attach_generation += 1
             self._homed = False
             self._last_machine_status = None
             self._serial_lost = False
@@ -1351,6 +1378,74 @@ class Daemon:
         self.audit(session.actor, "frame", {"job_id": job_id}, "ok")
         return {"job_id": job_id, "lines": lines, "laser_on": False}
 
+    def _wait_for_machine_idle(
+        self,
+        timeout_s: float,
+        *,
+        abort_gen: int,
+        reset_gen: int,
+        attach_gen: int,
+    ) -> dict[str, Any]:
+        """LBK-22: gate `send` on machine-status Idle with a bounded, abort-aware poll."""
+        deadline = time.monotonic() + max(0.0, timeout_s)
+        last_state: str | None = None
+
+        def _check_not_aborted(streamer: GrblStreamer | None) -> None:
+            if (
+                self._abort_generation != abort_gen
+                or (streamer is not None and streamer.reset_generation != reset_gen)
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "abort requested while waiting for machine Idle",
+                    "denied:aborted",
+                )
+            if self._attach_generation != attach_gen:
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached while waiting for machine Idle",
+                    "denied:detached",
+                )
+
+        while True:
+            _check_not_aborted(self._streamer)
+            with self._serial_lock:
+                streamer = self._streamer
+                if streamer is None or self._serial_lost:
+                    raise _IdleGateRefusal(
+                        ERR_STATE, "no serial port attached", "denied:detached"
+                    )
+                _check_not_aborted(streamer)
+                try:
+                    st = streamer.request_status()
+                    self._last_machine_status = st
+                except OSError as e:
+                    self._mark_serial_lost(str(e))
+                    raise RpcError(ERR_DEVICE, f"serial error: {e}") from e
+                except (GrblTimeout, GrblDeviceError) as e:
+                    last_state = last_state or f"poll_error: {e}"
+                    st = None
+            _check_not_aborted(streamer)
+            if st is not None:
+                state = str(st.get("state") or "")
+                last_state = state
+                if state == "Idle":
+                    return st
+                if state.startswith("Alarm"):
+                    raise _IdleGateRefusal(
+                        ERR_STATE,
+                        f"machine is in '{state}' state; cannot send",
+                        "denied:alarm",
+                    )
+            if time.monotonic() >= deadline:
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    f"machine did not become Idle within {timeout_s:.1f}s "
+                    f"(last state: {last_state!r})",
+                    "denied:not_idle",
+                )
+            time.sleep(min(self.idle_poll_interval_s, max(0.0, deadline - time.monotonic())))
+
     def rpc_send(self, session: Session, params: dict) -> dict:
         job_id = params.get("job_id")
         token = params.get("token")
@@ -1376,7 +1471,8 @@ class Daemon:
                 ERR_STATE,
                 f"job {job_id} was prepared for machine '{job_machine}', active is '{profile.id}'",
             )
-        if not self.tokens.consume(token, "send", {"job_id": job_id, "machine_id": profile.id}):
+        token_scope = {"job_id": job_id, "machine_id": profile.id}
+        if not self.tokens.check(token, "send", token_scope):
             self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
             raise RpcError(
                 ERR_PERMISSION,
@@ -1386,6 +1482,51 @@ class Daemon:
         lock = self._slot_lock(machine_id)
         if not lock.acquire(blocking=False):
             raise RpcError(ERR_BUSY, f"machine '{machine_id}' already has a running job")
+        try:
+            streamer = self._streamer
+            if streamer is None:
+                raise RpcError(ERR_STATE, "no serial port attached")
+            abort_gen = self._abort_generation
+            reset_gen = streamer.reset_generation
+            attach_gen = self._attach_generation
+            self._wait_for_machine_idle(
+                self.idle_wait_timeout_s,
+                abort_gen=abort_gen,
+                reset_gen=reset_gen,
+                attach_gen=attach_gen,
+            )
+            if (
+                self._abort_generation != abort_gen
+                or (self._streamer is not None and self._streamer.reset_generation != reset_gen)
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "aborted before stream start",
+                    "denied:aborted",
+                )
+            if (
+                self._attach_generation != attach_gen
+                or self._streamer is None
+                or self._serial_lost
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached before stream start",
+                    "denied:detached",
+                )
+            if not self.tokens.consume(token, "send", token_scope):
+                self.audit(session.actor, "send", {"job_id": job_id}, "denied:token", token)
+                raise RpcError(
+                    ERR_PERMISSION,
+                    "missing or invalid single-use send grant for this job/machine",
+                )
+        except _IdleGateRefusal as e:
+            lock.release()
+            self.audit(session.actor, "send", {"job_id": job_id}, e.audit_result, token)
+            raise
+        except Exception:
+            lock.release()
+            raise
         try:
             folder = self._job_folder or open_job(self.roots, job_id)
             lines = self._read_gcode(folder.gcode_path)
@@ -1409,6 +1550,26 @@ class Daemon:
                     )
                 )
             self._aborted = False
+            if (
+                self._abort_generation != abort_gen
+                or (self._streamer is not None and self._streamer.reset_generation != reset_gen)
+            ):
+                self._aborted = True
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "aborted before stream start",
+                    "denied:aborted",
+                )
+            if (
+                self._attach_generation != attach_gen
+                or self._streamer is None
+                or self._serial_lost
+            ):
+                raise _IdleGateRefusal(
+                    ERR_STATE,
+                    "serial port detached before stream start",
+                    "denied:detached",
+                )
             self._watchdog_reason = None
             self._job_controller = session.id
             self._current_line = None
@@ -1428,6 +1589,10 @@ class Daemon:
             )
             self._watchdog_thread = None
             self._stream_thread.start()
+        except _IdleGateRefusal as e:
+            lock.release()
+            self.audit(session.actor, "send", {"job_id": job_id}, e.audit_result, token)
+            raise
         except Exception:
             lock.release()
             self._set_state("error")
@@ -1613,7 +1778,7 @@ class Daemon:
             state,
             now,
             expected_rate_mm_s=streamer.expected_rate_mm_s(
-                now, hold=str(st.get("state", "")).startswith("Hold")
+                now, hold=is_paused_state(st.get("state"))
             ),
         )
         return reason
@@ -1639,7 +1804,9 @@ class Daemon:
                 wd_state,
                 now,
                 no_motion_s=self.in_wait_no_motion_s,
-                expected_rate_mm_s=streamer.expected_rate_mm_s(now),
+                expected_rate_mm_s=streamer.expected_rate_mm_s(
+                    now, hold=is_paused_state(st.get("state"))
+                ),
             )
             return reason
 
@@ -1967,6 +2134,7 @@ class Daemon:
     # ------------------------------------------------------------------ #
     def rpc_abort(self, session: Session, params: dict) -> dict:
         was_streaming = self._state == "streaming"
+        self._abort_generation += 1
         self._aborted = True
         out: dict[str, Any] = {"aborted": True, "was_streaming": was_streaming, "delivered": None}
         if self._streamer is not None:

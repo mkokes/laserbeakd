@@ -1,0 +1,305 @@
+{
+  "step0_daemon": {
+    "popen_pid": 33908,
+    "info": {
+      "host": "127.0.0.1",
+      "port": 60943,
+      "pid": 15268,
+      "admin_port": 60942
+    },
+    "started_line": {
+      "host": "127.0.0.1",
+      "port": 60943,
+      "pid": 15268,
+      "admin_port": 60942
+    },
+    "stdout": "daemon-live.stdout.log",
+    "stderr": "daemon-live.stderr.log",
+    "startup_line": "{\"host\": \"127.0.0.1\", \"port\": 60943, \"pid\": 15268, \"admin_port\": 60942}",
+    "stderr_bytes": 0
+  },
+  "step0_grant": {
+    "rc": 0,
+    "stdout": {
+      "level": "machine",
+      "session_id": "ad908e138f41"
+    },
+    "stderr": ""
+  },
+  "step1_probe": {
+    "pass": true,
+    "elapsed_s": 2.349,
+    "banner": "Grbl 1.1h",
+    "banner_source": "soft_reset",
+    "version": "1.1h.20261006:",
+    "producer": "THMG LS WIFI V1.1",
+    "options": "VPH,63,512",
+    "info": {
+      "MSG": "Mode=AP:SSDI=hanboost_49374:IP=192.168.4.1:MAC=20-E7-C8-18-DE-C1",
+      "PRODUCER": "THMG LS WIFI V1.1",
+      "VER": "1.1h.20261006:",
+      "OPT": "VPH,63,512"
+    },
+    "settings_count": 53
+  },
+  "step2_attach_home_wpos": {
+    "pass": false,
+    "attach_elapsed_s": 1.615,
+    "home_elapsed_s": 1.788,
+    "state": "Idle",
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wco": null,
+    "wpos": null,
+    "expected_wpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wpos_matches": false
+  },
+  "step3_frame_send_idle_gate": {
+    "pass": false,
+    "job_id": "20261224-022743-lbk22-idlegate-burn1",
+    "send_blocked_s": 5.899,
+    "lines_ok": null,
+    "lines_total": 13,
+    "state": "done",
+    "end_state": "Idle",
+    "duration_s": null
+  },
+  "step4_abort_during_wait": {
+    "pass": false,
+    "job_id": "20261224-022802-lbk22-idlegate-burn2-abort",
+    "send_outcome": {
+      "ok": false,
+      "code": -32004,
+      "error": "abort requested while waiting for machine Idle",
+      "data": null,
+      "elapsed_s": 0.408
+    },
+    "abort_res": {
+      "aborted": true,
+      "was_streaming": false,
+      "delivered": true
+    },
+    "job_state": "armed",
+    "lines_done": 0,
+    "evidence_log_lines": 0,
+    "audit_send_denied_aborted": false,
+    "audit_tail": [
+      {
+        "action": "frame",
+        "actor": "rpc",
+        "args": {
+          "job_id": "20261224-022743-lbk22-idlegate-burn1"
+        },
+        "hash": "fa96902469f81b73be12f80b1b52562119ea13fd8969cd999e9df51f82a34fc6",
+        "prev_hash": "d8b9e41748c75fd802b58493d6f1e2307ef80a4e121e0b0477a7a7f135b6599e",
+        "result": "ok",
+        "seq": 247,
+        "token": null,
+        "ts": 1798100864.005266
+      },
+      {
+        "action": "send",
+        "actor": "rpc",
+        "args": {
+          "job_id": "20261224-022743-lbk22-idlegate-burn1"
+        },
+        "hash": "a048ded913ba42d7c802268d82f95c3cb67514944fb4737a30dd6805a2bb7a0f",
+        "prev_hash": "fa96902469f81b73be12f80b1b52562119ea13fd8969cd999e9df51f82a34fc6",
+        "result": "started",
+        "seq": 248,
+        "token": "24671e3ff3ca4e86969ef1874c0d6b0f",
+        "ts": 1798100869.904689
+      },
+      {
+        "action": "frame",
+        "actor": "rpc",
+        "args": {
+          "job_id": "20261224-022802-lbk22-idlegate-burn2-abort"
+        },
+        "hash": "fa6d69733680aa960423a9f579ee70c0eaceeae5214e1b7c6041ac6dbfd380eb",
+        "prev_hash": "1bcecd9178f4b5bebb1c604f7c2f1a2bb7f211ccf7475eba3531259da65a675f",
+        "result": "ok",
+        "seq": 252,
+        "token": null,
+        "ts": 1798100882.8002017
+      },
+      {
+        "action": "send",
+        "actor": "rpc",
+        "args": {
+          "job_id": "20261224-022802-lbk22-idlegate-burn2-abort"
+        },
+        "hash": "a74b3b6700e6534ad7cdd73e47cac6a31fa795b2b18771e2490536831ffad193",
+        "prev_hash": "fa6d69733680aa960423a9f579ee70c0eaceeae5214e1b7c6041ac6dbfd380eb",
+        "result": "denied:aborted",
+        "seq": 253,
+        "token": "467536bb832d40d5b4161a6b180687b7",
+        "ts": 1798100883.2076583
+      },
+      {
+        "action": "abort",
+        "actor": "rpc",
+        "args": {
+          "delivered": true,
+          "error": null,
+          "was_streaming": false
+        },
+        "hash": "3fcdc40ba734ef3af9eb7e6131991c06c81fb5091eb9152916b757bc7e17fa1f",
+        "prev_hash": "a74b3b6700e6534ad7cdd73e47cac6a31fa795b2b18771e2490536831ffad193",
+        "result": "ok",
+        "seq": 254,
+        "token": null,
+        "ts": 1798100883.25349
+      }
+    ]
+  },
+  "step5_normal_burn": {
+    "pass": false,
+    "job_id": "20261224-022805-lbk22-idlegate-burn3-normal",
+    "send_blocked_s": 5.893,
+    "lines_ok": null,
+    "lines_total": 13,
+    "state": "done",
+    "end_state": "Idle",
+    "duration_s": null,
+    "midburn_job_id": "20261224-022824-lbk22-idlegate-burn4-midburn-abo",
+    "midburn_lines_done": 6,
+    "midburn_state": "aborted",
+    "midburn_end_state": "Aborted",
+    "midburn_fs": [
+      0.0,
+      0.0
+    ]
+  },
+  "step6_seed_migration": {
+    "pass": true,
+    "evidence": {
+      "before": {
+        "reset_on_open": true,
+        "mtime_ns": 1798064737996134500,
+        "keys": [
+          "controller",
+          "feed_max_mm_per_min",
+          "grbl_settings",
+          "homing",
+          "id",
+          "laser_mode",
+          "name",
+          "s_scale",
+          "schema_version",
+          "soft_limits_enforced",
+          "transport",
+          "work_area"
+        ],
+        "transport": {
+          "type": "serial",
+          "port_match": {
+            "vid": "1A86",
+            "pid": "7523"
+          },
+          "baud": 115200,
+          "line_ending": "\n",
+          "reset_on_open": true,
+          "settle_s": 1.5
+        }
+      },
+      "seed1_run": {
+        "returncode": 0,
+        "stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+        "stderr": ""
+      },
+      "after_seed1": {
+        "reset_on_open": false,
+        "mtime_ns": 1798100656797629100,
+        "keys": [
+          "controller",
+          "feed_max_mm_per_min",
+          "grbl_settings",
+          "homing",
+          "id",
+          "laser_mode",
+          "min_feed_mm_per_min",
+          "name",
+          "s_scale",
+          "schema_version",
+          "soft_limits_enforced",
+          "transport",
+          "work_area"
+        ],
+        "transport": {
+          "type": "serial",
+          "port_match": {
+            "vid": "1A86",
+            "pid": "7523"
+          },
+          "baud": 115200,
+          "line_ending": "\n",
+          "reset_on_open": false,
+          "settle_s": 1.5
+        },
+        "file_modified": true
+      },
+      "seed2_run": {
+        "returncode": 0,
+        "stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+        "stderr": ""
+      },
+      "after_seed2": {
+        "reset_on_open": false,
+        "mtime_ns": 1798100656797629100,
+        "keys": [
+          "controller",
+          "feed_max_mm_per_min",
+          "grbl_settings",
+          "homing",
+          "id",
+          "laser_mode",
+          "min_feed_mm_per_min",
+          "name",
+          "s_scale",
+          "schema_version",
+          "soft_limits_enforced",
+          "transport",
+          "work_area"
+        ],
+        "transport": {
+          "type": "serial",
+          "port_match": {
+            "vid": "1A86",
+            "pid": "7523"
+          },
+          "baud": 115200,
+          "line_ending": "\n",
+          "reset_on_open": false,
+          "settle_s": 1.5
+        },
+        "mtime_unchanged": true,
+        "content_unchanged": true
+      }
+    }
+  },
+  "step7_shutdown_audit": {
+    "pass": true,
+    "state_final": "Idle",
+    "fs_final": [
+      0.0,
+      0.0
+    ],
+    "shutdown_res": {
+      "ok": true,
+      "was_streaming": false
+    },
+    "daemon_gone_s": 0.676,
+    "json_gone_s": 0.0,
+    "audit_ok": true,
+    "audit_total_records": 268,
+    "raw_serial_status": "<Idle|MPos:0.000,0.000,0.000|FS:0,0>"
+  }
+}

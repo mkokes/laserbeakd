@@ -109,6 +109,7 @@ class FakeGrblSerial:
         self._feed: float | None = None
         self._motion_mode = "G0"
         self._spindle_on = False
+        self._motion_running = False
 
     # --- pyserial-compatible surface ---
     @property
@@ -207,6 +208,7 @@ class FakeGrblSerial:
         self._feed = None
         self._motion_mode = "G0"
         self._spindle_on = False
+        self._motion_running = False
 
     # --- laser-mode planner model ---
     def _drain_planner(self) -> None:
@@ -294,6 +296,12 @@ class FakeGrblSerial:
         self._emit("ok")
 
     def _status_line(self) -> str:
+        if self._motion_running and self.state == "Run":
+            self._drain_planner()
+            self._drain_blocks()
+            if self._planner_s <= 0 and not self._blocks and self._pending_ok_at is None:
+                self.state = "Idle"
+                self._motion_running = False
         if self.state in ("Run", "Hold", "Idle"):
             coords = "0.000,0.000,0.000"
             if self.state == "Idle":
@@ -363,6 +371,7 @@ class FakeGrblSerial:
                 return
             if cmd.startswith(("G0", "G1")):
                 self.state = "Run"
+                self._motion_running = True
             sync = self._model_gcode(cmd)
         else:
             self._emit("error:20")

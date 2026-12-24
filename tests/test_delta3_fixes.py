@@ -764,7 +764,7 @@ def test_same_2_115s_hold_would_trip_a_shorter_threshold(tmp_path):
     d.wait_for_job(timeout=15)
     elapsed = time.monotonic() - t0
 
-    assert elapsed < 2.5, f"the shortened threshold should have tripped before the ok ({elapsed:.2f}s)"
+    assert elapsed < 2.3, f"the shortened threshold should have tripped before the ok ({elapsed:.2f}s)"
     assert d.state == "error"
     result = _result(job)
     assert result["end_state"] == "Watchdog"

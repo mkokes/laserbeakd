@@ -701,6 +701,10 @@ def test_settlement_failure_in_the_worker_finally_does_not_leak_the_slot_lock(tm
     assert d._last_job["state"] == "done"
 
     monkeypatch.undo()
+    h.fakes[0]._planner_s = 0.0
+    h.fakes[0]._blocks.clear()
+    h.fakes[0]._motion_running = False
+    h.fakes[0].state = "Idle"
     job2 = h.make_job(gcode=gcode, slug="job2")
     d.handle(s, "arm_job", {"job_id": job2.job_id})
     token2 = h.mint("send", {"job_id": job2.job_id})

@@ -1,0 +1,104 @@
+{
+  "before": {
+    "reset_on_open": true,
+    "mtime_ns": 1798064737996134500,
+    "keys": [
+      "controller",
+      "feed_max_mm_per_min",
+      "grbl_settings",
+      "homing",
+      "id",
+      "laser_mode",
+      "name",
+      "s_scale",
+      "schema_version",
+      "soft_limits_enforced",
+      "transport",
+      "work_area"
+    ],
+    "transport": {
+      "type": "serial",
+      "port_match": {
+        "vid": "1A86",
+        "pid": "7523"
+      },
+      "baud": 115200,
+      "line_ending": "\n",
+      "reset_on_open": true,
+      "settle_s": 1.5
+    }
+  },
+  "seed1_run": {
+    "returncode": 0,
+    "stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+    "stderr": ""
+  },
+  "after_seed1": {
+    "reset_on_open": false,
+    "mtime_ns": 1798100656797629100,
+    "keys": [
+      "controller",
+      "feed_max_mm_per_min",
+      "grbl_settings",
+      "homing",
+      "id",
+      "laser_mode",
+      "min_feed_mm_per_min",
+      "name",
+      "s_scale",
+      "schema_version",
+      "soft_limits_enforced",
+      "transport",
+      "work_area"
+    ],
+    "transport": {
+      "type": "serial",
+      "port_match": {
+        "vid": "1A86",
+        "pid": "7523"
+      },
+      "baud": 115200,
+      "line_ending": "\n",
+      "reset_on_open": false,
+      "settle_s": 1.5
+    },
+    "file_modified": true
+  },
+  "seed2_run": {
+    "returncode": 0,
+    "stdout": "seeded C:\\Users\\Marty\\AppData\\Local\\laserbeakd",
+    "stderr": ""
+  },
+  "after_seed2": {
+    "reset_on_open": false,
+    "mtime_ns": 1798100656797629100,
+    "keys": [
+      "controller",
+      "feed_max_mm_per_min",
+      "grbl_settings",
+      "homing",
+      "id",
+      "laser_mode",
+      "min_feed_mm_per_min",
+      "name",
+      "s_scale",
+      "schema_version",
+      "soft_limits_enforced",
+      "transport",
+      "work_area"
+    ],
+    "transport": {
+      "type": "serial",
+      "port_match": {
+        "vid": "1A86",
+        "pid": "7523"
+      },
+      "baud": 115200,
+      "line_ending": "\n",
+      "reset_on_open": false,
+      "settle_s": 1.5
+    },
+    "mtime_unchanged": true,
+    "content_unchanged": true
+  }
+}

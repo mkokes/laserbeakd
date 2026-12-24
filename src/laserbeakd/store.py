@@ -82,6 +82,19 @@ def _valid_id(value: str) -> str:
     return value
 
 
+def _merge_defaults(existing: dict, defaults: dict) -> bool:
+    """Fill missing keys from `defaults` into `existing` without overwriting user edits."""
+    changed = False
+    for k, v in defaults.items():
+        if k not in existing:
+            existing[k] = json.loads(json.dumps(v))
+            changed = True
+        elif isinstance(v, dict) and isinstance(existing[k], dict):
+            if _merge_defaults(existing[k], v):
+                changed = True
+    return changed
+
+
 class ProfileStore:
     def __init__(self, roots: Roots):
         self.roots = roots
@@ -175,8 +188,22 @@ class ProfileStore:
 
     def seed_defaults(self) -> None:
         self.roots.ensure()
-        if not (self.roots.machines_dir / f"{DEFAULT_MACHINE_ID}.json").exists():
+        machine_path = self.roots.machines_dir / f"{DEFAULT_MACHINE_ID}.json"
+        if not machine_path.exists():
             self.save_machine(MachineProfile.from_dict(T1_PRO_DICT))
+        else:
+            try:
+                existing = json.loads(machine_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                existing = None
+            if isinstance(existing, dict):
+                changed = _merge_defaults(existing, T1_PRO_DICT)
+                tr = existing.get("transport")
+                if isinstance(tr, dict) and tr.get("reset_on_open") is True:
+                    tr["reset_on_open"] = T1_PRO_DICT["transport"]["reset_on_open"]
+                    changed = True
+                if changed:
+                    self.save_machine(MachineProfile.from_dict(existing))
         if not (self.roots.materials_dir / "wood.json").exists():
             self.save_material(MaterialPreset.from_dict(WOOD_DICT))
         if not self.roots.active_file.exists():

@@ -1,0 +1,71 @@
+{
+  "state": "idle",
+  "machine_id": "hanboost-t1-pro",
+  "port": "COM9",
+  "attached": true,
+  "link": "attached",
+  "serial_lost": false,
+  "serial_error": null,
+  "homed": true,
+  "machine_status": {
+    "state": "Idle",
+    "wpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "mpos": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "fs": [
+      0.0,
+      0.0
+    ],
+    "feed": 0.0,
+    "spindle": 0.0,
+    "fields": {}
+  },
+  "wpos": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "mpos": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "fs": [
+    0.0,
+    0.0
+  ],
+  "job_id": "20261224-022824-lbk22-idlegate-burn4-midburn-abo",
+  "lines_done": 6,
+  "lines_total": 13,
+  "percent": 46.2,
+  "job_state": "aborted",
+  "current_job": {
+    "job_id": "20261224-022824-lbk22-idlegate-burn4-midburn-abo",
+    "state": "aborted",
+    "lines_done": 6,
+    "lines_total": 13,
+    "percent": 46.2,
+    "errors": [],
+    "end_state": "Aborted"
+  },
+  "last_job": {
+    "job_id": "20261224-022824-lbk22-idlegate-burn4-midburn-abo",
+    "state": "aborted",
+    "end_state": "Aborted",
+    "lines_ok": 6,
+    "lines_total": 13,
+    "errors": [],
+    "duration_s": 2.01
+  },
+  "machine_status_stale": false,
+  "motion_evidence": "position",
+  "session_id": "ad908e138f41",
+  "session_level": "machine"
+}
