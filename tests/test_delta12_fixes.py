@@ -701,3 +701,22 @@ def test_frame_idle_wait_bound_handles_null_and_malformed_bbox_values():
 
     non_dict = frame_idle_wait_bound_s(prof, {"bbox": ["bad"]})
     assert non_dict == expected_default
+
+    # D13-5: pin bool and non-finite (inf / -inf / nan) branches
+    bool_vals = frame_idle_wait_bound_s(
+        prof, {"bbox": {"x_min": True, "y_min": False, "x_max": True, "y_max": False}}
+    )
+    assert bool_vals == expected_default
+
+    inf_vals = frame_idle_wait_bound_s(
+        prof,
+        {
+            "bbox": {
+                "x_min": float("inf"),
+                "y_min": float("-inf"),
+                "x_max": float("nan"),
+                "y_max": float("inf"),
+            }
+        },
+    )
+    assert inf_vals == expected_default

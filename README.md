@@ -71,6 +71,7 @@ pre-LBK-26 profile that declares a positive value below the floor (e.g. `5`) sti
 it is clamped to 10 mm/min with a `UserWarning` telling you to migrate the file — while
 zero, negative and non-numeric values are rejected. `min_feed_mm_per_min` above
 `feed_max_mm_per_min` is rejected.
+Profile migrations are gated on `seed_version` so deliberately deleted optional keys stay deleted; if an already-migrated profile is missing a required field (such as `feed_max_mm_per_min`), loading fails closed with a `ValidationError` naming the field and instructing you to fix the JSON or remove it and re-run `laserbeakd seed`.
 
 ## Daemon & JSON-RPC surface
 
@@ -92,7 +93,7 @@ is the always-live one), and its audit record names the requesting session id.
 
 Sessions start at access level `read`; a human raises a session to `design` or `machine`
 via `laserbeakd grant` (the level persists for that connection and expires on idle timeout).
-`send` consumes a single-use grant bound to `job_id` (and gates on controller `Idle` with a bounded wait derived from the job's frame G0 travel at rapid feed `$110`/`$111`, floored at 10 s and capped at 120 s); `set_profile` consumes a single-use grant bound to the exact `$n` delta (refused while a send is waiting for `Idle` or streaming). `abort` works at any level. `get_status` reports `wpos_source: "status" | "offsets" | "fallback"` alongside `wpos`.
+`send` consumes a single-use grant bound to `job_id` (and gates on controller `Idle` with a bounded wait derived from the job's frame G0 travel at rapid feed `$110`/`$111` — falling back to `feed_max_mm_per_min` if `$110`/`$111` are missing/unusable — floored at 10 s and capped at 120 s); `set_profile` consumes a single-use grant bound to the exact `$n` delta (refused while a send is waiting for `Idle` or streaming). `abort` works at any level. `get_status` reports `wpos_source: "status" | "offsets" | "fallback"` alongside `wpos` (after a `$#` timeout fallback, `soft_reset` does not re-query `$#` until the next `attach`, so a board that later starts answering `$#` without reporting `WCO:` keeps `wpos_source: "fallback"` until re-attached). `send`, `home`, and `frame` refuse fail-closed while the serial stream is desynchronised (`denied:desync`).
 A per-machine slot lock refuses concurrent sends.
 
 Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
