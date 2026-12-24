@@ -161,13 +161,17 @@ F300 = 5 mm/s, observed 0.3 mm/s — the real creeping-head case). An absurdly s
 is a hard cutoff at F3:** on a board that honours the feed it was given, F3 (0.05 mm/s)
 completes while F1 (0.0167 mm/s) and F2 (0.033 mm/s) are below the floor and are therefore
 treated as stopped — the in-wait rule trips `laser_on_no_motion` on a head that is really
-moving at that speed (both feeds are below the profile's `min_feed_mm_per_min` and are
-already warned about at `prepare_job`; a board that clamps such a feed, like the T1 Pro
-fork at ~0.363 mm/s, is far above the floor and completes). A report with no
+moving at that speed (both feeds are below the profile's `min_feed_mm_per_min` and are already warned about at
+`prepare_job`; on a **position-reporting** board like the T1 Pro, a board that clamps
+such a feed up — e.g. ~0.363 mm/s — is far above the floor and completes). A report with no
 position field at all (`$10` position bits off, or a fork that omits it) is unknown rather
 than stationary: the reported feed is used instead when plausible vs the commanded feed
 (`>= half the commanded feed` and `<= max(2x commanded feed, 0.05 mm/s)`, or `>= 10 mm/min`
-when the commanded feed is unknown), so an honest slow job still completes and keeps the
+when the commanded feed is unknown). That two-sided plausibility band assumes a
+no-position board honours the commanded feed: a no-position board that clamps low feeds
+upward (e.g. `F1`–`F10` clamped to 0.363 mm/s on moves > 5 s) is rejected as implausible,
+whereas position-reporting boards measure displacement directly and have no upper bound.
+An honest slow no-position job still completes and keeps the
 job-scaled cap while a zero-feed head or an implausible parked report (e.g. `FS:300` on
 an `F1` job) still trips `laser_on_no_motion` at ~5 s; feed-only evidence with an unknown
 commanded feed stays bounded by the base cap alone (`stream_timeout` + 30 s + 1 s + 60 s ≈
@@ -178,13 +182,19 @@ is parked. The wait may run past the ceiling only while the controller reports s
 and the total extension is capped per job as a cumulative budget at `max(60 s, 2 x the
 job's own commanded motion time)` — derived fresh for every job from the configured base
 cap (60 s; the per-job value is never fed back in, so a large job does not raise the cap
-for a following one on the same attachment). A 54 mm line at F30 (108 s) is not truncated,
-yet a silent, parked, creeping or endlessly "advancing" board still times out within the
-job's budget. Note that extending every line with queued motion moves mid-job dead-board
+for a following one on the same attachment). Note that the job budget bounds only the
+*extension* past each line's un-extended allowance (`stream_timeout + min(backlog, max_queued_s) + 1 s`,
+up to ~36 s at the 30 s ceiling), so a no-position board reporting a plausible feed
+(`<= 2x commanded`) that never acks can cost up to `N * (stream_timeout + queued + 1 s) + max(60 s, 2 * job motion)`
+before timing out, while a silent board costs `N * 36 s`. A 54 mm line at F30 (108 s) is
+not truncated, yet a silent, parked, creeping or endlessly "advancing" board still times
+out within that bound. Note that extending every line with queued motion moves mid-job dead-board
 detection (a board that goes silent with beam off or no status reports) from a flat 5 s to
 `stream_timeout + min(backlog, max_queued_s) + 1 s` (28 s on the T1 Pro's 22 s budget, up
 to 36 s at the 30 s ceiling); with the beam on and status still reported (parked head),
 the in-wait rule still trips at 5 s.
+During a controller feed `Hold` (`Hold:0`/`Hold:1`), the streamer pauses the wall-time FIFO
+drain so an operator-initiated hold does not advance the yardstick past the held segment.
 Safety interventions (`_trigger_watchdog`'s `M5`) never wait for queued motion; the
 intervention sends feed hold → M5 → soft reset before it writes its audit record, so a
 broken audit sink cannot leave the beam on.
@@ -193,7 +203,9 @@ What the beam-on/no-motion rule can be proven with: a live stall cannot be produ
 allowed job G-code (`G4` dwell lines are rejected by the stream guard, and the `F0.001`
 fixture is not a stall), so the stopped-head and under-speed trips are exercised on the
 fake serial harness (`tests/test_delta4_fixes.py`). A live pass can prove that a beam-on
-job moving as commanded — including a slow preset — completes.
+job moving as commanded — including a slow preset — completes (live QA note: if testing
+an operator feed-hold/resume during a mixed-feed job, confirm the yardstick stays on the
+held segment rather than advancing early).
 
 ## MCP facade, HTTP API, CLI
 

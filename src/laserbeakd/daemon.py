@@ -1609,7 +1609,12 @@ class Daemon:
             return None
         self._last_machine_status = st
         reason, _moved = self._note_watchdog_status(
-            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s(now)
+            st,
+            state,
+            now,
+            expected_rate_mm_s=streamer.expected_rate_mm_s(
+                now, hold=str(st.get("state", "")).startswith("Hold")
+            ),
         )
         return reason
 

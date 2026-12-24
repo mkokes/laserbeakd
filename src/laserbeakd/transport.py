@@ -645,7 +645,7 @@ class MotionModel:
         # an absolute ceiling no profile/job config can push past (LBK-26)
         self.max_queued_s = min(float(max_queued_s), MAX_QUEUED_MOTION_S)
         self.backlog_s = 0.0
-        self._at = time.monotonic()
+        self._at: float | None = None
         # LBK-40: uncapped total commanded motion time (s) of everything noted since the
         # last reset — sizes the sync-wait extension cap so a long slow line is not
         # truncated while its head is really advancing (see job_motion_time_s).
@@ -655,8 +655,8 @@ class MotionModel:
         # for "is the head moving" is the feed of the segment the head is executing NOW —
         # the head of this FIFO — popped as `_drain` consumes its time. (LBK-40 took the
         # min over the whole backlog, so one slow G1 segment lowered the bar for every
-        # later fast segment until the planner fully drained.) Cleared when the backlog
-        # drains (`_drain`) or on reset.
+        # later fast segment until the planner fully drained.) Cleared only on reset()
+        # (not when the capped `backlog_s` drains to zero).
         self._queued_segments: deque[tuple[float, float]] = deque()
         self.pos: tuple[float, float] = (0.0, 0.0)
         self.feed_mm_per_min: float | None = None
@@ -664,9 +664,14 @@ class MotionModel:
         self.spindle_on = False
 
     # --- time accounting ---
-    def _drain(self, now: float) -> None:
-        dt = now - self._at
-        if dt > 0:
+    def _drain(self, now: float, *, advance: bool = True) -> None:
+        if self._at is None:
+            self._at = now
+            return
+        if now <= self._at:
+            return
+        if advance:
+            dt = now - self._at
             self.backlog_s = max(0.0, self.backlog_s - dt)
             self._advance_queue(dt)
         self._at = now
@@ -687,7 +692,9 @@ class MotionModel:
         self._drain(time.monotonic() if now is None else now)
         return min(self.backlog_s, self.max_queued_s)
 
-    def expected_feed_mm_per_min(self, now: float | None = None) -> float | None:
+    def expected_feed_mm_per_min(
+        self, now: float | None = None, *, advance: bool = True
+    ) -> float | None:
         """Expected feed (mm/min) of the motion a wait is draining (LBK-40 / LBK-42 / LBK-46).
 
         The commanded feed of the laser-mode (G1) segment the head is executing now —
@@ -701,12 +708,13 @@ class MotionModel:
         feed setting rather than the rapid rate, so demanding rapid speed there would
         misjudge a healthy head, and the caller's absolute fallback rate covers it.
 
-        When `now` is given, advances the FIFO by wall time first so a planner-synced
-        wait spanning a feed change (fast->slow or slow->fast) judges the head against
-        the segment it is executing at judgment time (LBK-46).
+        When `now` is given, advances the FIFO by wall time first (unless `advance=False`,
+        e.g. during a controller feed Hold) so a planner-synced wait spanning a feed
+        change (fast->slow or slow->fast) judges the head against the segment it is
+        executing at judgment time (LBK-46 / LBK-49).
         """
         if now is not None:
-            self._drain(now)
+            self._drain(now, advance=advance)
         if self._queued_segments:
             return self._queued_segments[0][1]
         if self.motion_mode == "G0":
@@ -716,7 +724,7 @@ class MotionModel:
     def reset(self) -> None:
         """Soft reset / homing: planner emptied, GRBL modal state back to defaults."""
         self.backlog_s = 0.0
-        self._at = time.monotonic()
+        self._at = None
         self.total_motion_s = 0.0
         self._queued_segments.clear()
         self.pos = (0.0, 0.0)
@@ -879,18 +887,21 @@ class GrblStreamer:
         self._job_extension_used_s = 0.0
         return self._max_sync_extension_s
 
-    def expected_rate_mm_s(self, now: float | None = None) -> float | None:
+    def expected_rate_mm_s(
+        self, now: float | None = None, *, hold: bool = False
+    ) -> float | None:
         """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42/46).
 
         The commanded feed of the segment the head is executing (MotionModel head of the
         queued-motion FIFO, modal F of the in-flight G1 as fallback) converted to mm/s;
-        advances the FIFO to `now` (default current monotonic time) so a planner-synced
-        wait spanning a feed change tracks the segment executing at judgment time.
+        advances the FIFO to `now` (default current monotonic time) unless `hold=True`
+        (controller in feed Hold) so a planner-synced wait spanning a feed change tracks
+        the segment executing at judgment time.
         """
         if self.motion is None:
             return None
         feed = self.motion.expected_feed_mm_per_min(
-            time.monotonic() if now is None else now
+            time.monotonic() if now is None else now, advance=not hold
         )
         if feed is None or feed <= 0:
             return None
@@ -935,10 +946,11 @@ class GrblStreamer:
         the absolute `min_progress_mm_s` only as a fallback when that feed is unknown)
         and never past `max_sync_extension_s` of total extension, so a slow job is
         not cut off but a silent, parked or creeping board still times out within the
-        bound. LBK-44 / D5-4: feed-only evidence (a report with no position field) is a
-        ratio heuristic, not measured motion, so the job-scaled cap is not applied to it
-        — such a wait is only extended up to the configured base cap
-        (`base_sync_extension_s`, 60 s by default). An abort clamp never extends it.
+        bound. LBK-47: feed-only evidence (a report with no position field) is a ratio
+        heuristic, so it must fall within the plausibility band (`0.5x` to `max(2x, 0.05 mm/s)`
+        of commanded feed) to use the job-scaled cap; when the commanded feed is unknown
+        it stays bounded by the configured base cap (`base_sync_extension_s`, 60 s by
+        default). An abort clamp never extends it.
         """
         line = line.strip()
         if not line:
@@ -1027,7 +1039,8 @@ class GrblStreamer:
                     self._malformed_run = 0
                     self.last_status = st
                     now = time.monotonic()
-                    expected = self.expected_rate_mm_s(now)
+                    hold = str(st.get("state", "")).startswith("Hold")
+                    expected = self.expected_rate_mm_s(now, hold=hold)
                     # LBK-40 / LBK-46: judge progress against the segment executing at `now`
                     if status_shows_motion(
                         st, tracker, now, expected_rate_mm_s=expected
