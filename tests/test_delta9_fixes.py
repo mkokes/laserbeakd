@@ -9,6 +9,8 @@ from test_delta2_fixes import SQUARE_13, Harness
 
 from laserbeakd.daemon import ERR_STATE, RpcError
 from laserbeakd.fake_serial import FakeGrblSerial
+from laserbeakd.paths import resolve_roots
+from laserbeakd.store import T1_PRO_DICT, ProfileStore
 from laserbeakd.transport import parse_status, probe
 
 
@@ -310,5 +312,37 @@ def test_probe_after_reset_ignores_boot_msg_and_ok_before_dollar_i():
     assert res.info["VER"] == "1.1h.20261006:"
     assert res.info["PRODUCER"] == "THMG LS WIFI V1.1"
     assert res.info["OPT"] == "VPH,63,512"
+
+
+# --------------------------------------------------------------------------- #
+# LBK-25: seed_defaults migrates legacy on-disk profile without clobbering edits
+# --------------------------------------------------------------------------- #
+
+
+def test_seed_migrates_legacy_t1_pro_profile_preserving_user_edits(tmp_path):
+    roots = resolve_roots(data_dir=tmp_path).ensure()
+    legacy = json.loads(json.dumps(T1_PRO_DICT))
+    legacy["transport"]["reset_on_open"] = True
+    legacy["feed_max_mm_per_min"] = 800
+    legacy["min_feed_mm_per_min"] = 200
+    legacy["s_scale"] = {"max": 900, "power_pct": "S / 9"}
+    legacy["grbl_settings"]["30"] = 900
+    path = roots.machines_dir / "hanboost-t1-pro.json"
+    path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+
+    store = ProfileStore(roots)
+    store.seed_defaults()
+
+    migrated = store.get_machine("hanboost-t1-pro")
+    assert migrated.transport.reset_on_open is False
+    assert migrated.feed_max_mm_per_min == 800
+    assert migrated.min_feed_mm_per_min == 200
+    assert migrated.s_scale.max == 900
+    assert migrated.grbl_settings["30"] == 900
+
+    # Idempotent on second call
+    store.seed_defaults()
+    assert store.get_machine("hanboost-t1-pro").transport.reset_on_open is False
+
 
 
