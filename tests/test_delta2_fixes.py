@@ -218,6 +218,7 @@ def test_in_wait_watchdog_fires_on_beam_on_no_motion_before_ok_timeout(tmp_path)
         fake_kwargs={"laser_sync": True, "run_spindle": 400, "run_feed": 0},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=CRAFTED_PARK)
@@ -262,6 +263,7 @@ def test_in_wait_watchdog_does_not_trip_a_legitimate_slow_move(tmp_path):
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=gcode)
@@ -390,6 +392,7 @@ def test_audit_f60_53_5mm_job_completes_without_a_watchdog(tmp_path):
         stream_timeout=0.3,
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
     )
     gcode = (
         "G21\n"
@@ -794,6 +797,7 @@ def test_watchdog_reset_ends_an_inflight_long_wait_early(tmp_path):
         stream_timeout=0.3,
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
     )
     d, s, job = h.start_stream(gcode=CRAFTED_PARK)
     deadline = time.time() + 5

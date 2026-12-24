@@ -9,9 +9,11 @@ import time
 import pytest
 from test_delta2_fixes import CRAFTED_PARK, Harness, MovingFake
 
+from laserbeakd.daemon import Daemon
 from laserbeakd.fake_serial import FakeGrblSerial
+from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile
-from laserbeakd.store import T1_PRO_DICT
+from laserbeakd.store import T1_PRO_DICT, ProfileStore
 from laserbeakd.transport import (
     MAX_SYNC_EXTENSION_S,
     MIN_PROGRESS_RATE_MM_S,
@@ -98,6 +100,7 @@ def test_creeping_head_trips_the_in_wait_intervention_before_the_budget(tmp_path
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 1.0, "advance_mm_per_s": 0.35},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=CRAFTED_PARK)
@@ -128,6 +131,7 @@ def test_ticking_head_trips_the_in_wait_intervention(tmp_path):
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 0},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=CRAFTED_PARK)
@@ -164,6 +168,7 @@ def test_genuinely_advancing_slow_move_completes_and_does_not_trip(tmp_path):
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60, "advance_mm_per_s": 1.0},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=gcode)
@@ -215,6 +220,7 @@ def test_daemon_ok_wait_is_bounded_when_the_head_keeps_moving(tmp_path):
         stream_timeout=0.2,
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
     )
     _tiny_profile(h)  # 20x20 bed @ min_feed 1000 -> 2.4 s profile budget
     gcode = (
@@ -366,6 +372,7 @@ def test_daemon_garbled_status_intervenes_and_never_settles_done(tmp_path):
                      "garbled_calls": {7, 8, 9, 10}},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     uncaught: list[str] = []
@@ -599,6 +606,7 @@ def test_board_without_a_position_field_completes_a_legit_move(tmp_path):
         fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=gcode)
@@ -627,6 +635,7 @@ def test_parked_head_without_a_position_field_still_trips(tmp_path):
         fake_kwargs={"laser_sync": True, "run_spindle": 400, "run_feed": 0},
         watchdog_interval=0.05,
         watchdog_no_motion_s=0.25,
+        in_wait_no_motion_s=0.25,
         stream_timeout=0.3,
     )
     d, s, job = h.start_stream(gcode=CRAFTED_PARK)
@@ -643,4 +652,90 @@ def test_parked_head_without_a_position_field_still_trips(tmp_path):
     assert "ok_timeout" not in ev
     written = _written(h)
     assert b"!" in written and b"\x18" in written
+    assert d._homed is False
+
+
+# --------------------------------------------------------------------------- #
+# LBK-36: the 2.0 s in-wait threshold had ~0.1-0.3 s of headroom vs live latency
+# --------------------------------------------------------------------------- #
+def test_in_wait_no_motion_threshold_defaults_above_the_live_ok_latency(tmp_path):
+    from laserbeakd.daemon import IN_WAIT_NO_MOTION_FLOOR_S
+
+    roots = resolve_roots(data_dir=tmp_path).ensure()
+    ProfileStore(roots).seed_defaults()
+    kw = {"serial_factory": lambda **k: FakeGrblSerial(boot_noise=[]), "settle": 0.01}
+    d = Daemon(roots, **kw)
+    assert d.stream_timeout == 5.0
+    # the in-wait rule must clear the 2.115 s live force-sync hold with real headroom
+    assert IN_WAIT_NO_MOTION_FLOOR_S >= 5.0
+    assert d.in_wait_no_motion_s == max(5.0, d.stream_timeout) == 5.0
+    assert d.watchdog_no_motion_s == 2.0, "the between-line rule keeps its 2 s threshold"
+    # ... and follows a longer stream_timeout
+    assert Daemon(roots, stream_timeout=8.0, **kw).in_wait_no_motion_s == 8.0
+    # ... and a larger between-line threshold
+    assert Daemon(roots, watchdog_no_motion_s=6.0, **kw).in_wait_no_motion_s == 6.0
+    # explicit override (tests) is honoured
+    assert Daemon(roots, in_wait_no_motion_s=0.25, **kw).in_wait_no_motion_s == 0.25
+
+
+# The live shape: a force-synced move acked after ~2.115 s with the beam on (run_spindle
+# 150) while the reported head position is stationary.
+LIVE_LATENCY_JOB = (
+    "G21\n"
+    "G90\n"
+    "M5\n"
+    "M3 S150\n"
+    "G0 X1.000 Y1.000\n"
+    "G1 F300\n"
+    "G1 X1.000 Y11.150\n"  # 10.15 mm at F300 = 2.03 s, + the G0 rapid = ~2.115 s queued
+    "M5\n"
+)
+
+
+def test_2_115s_sync_hold_with_the_beam_on_does_not_trip_the_default_threshold(tmp_path):
+    # Audit D3-5: the unit tests only ever used 0.25 s / 0.05 s thresholds, so the real
+    # ok latency was never exercised. With the default thresholds a 2.1 s hold with the
+    # beam on and a stationary reported position must NOT trip the in-wait rule.
+    h = Harness(
+        tmp_path,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 300},
+        watchdog_interval=0.2,
+    )
+    assert h.daemon.in_wait_no_motion_s >= 5.0
+    d, s, job = h.start_stream(gcode=LIVE_LATENCY_JOB)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed >= 2.0, f"the fake should have held the trailing M5 ok ~2.1 s (got {elapsed:.2f}s)"
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 8
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+    assert d._homed is True
+    assert b"?" in _written(h)
+
+
+def test_same_2_115s_hold_would_trip_a_shorter_threshold(tmp_path):
+    # positive control: the same hold DOES trip when the threshold is lowered to 1.5 s,
+    # which is what the old 2.0 s default did on a healthy burn (~0.1-0.3 s headroom).
+    h = Harness(
+        tmp_path,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 300},
+        watchdog_interval=0.2,
+        in_wait_no_motion_s=1.5,
+    )
+    d, s, job = h.start_stream(gcode=LIVE_LATENCY_JOB)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 2.1, f"the shortened threshold should have tripped before the ok ({elapsed:.2f}s)"
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
     assert d._homed is False

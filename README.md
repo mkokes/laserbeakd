@@ -115,8 +115,12 @@ bed traversal at the profile's `min_feed_mm_per_min` and the job's own queued mo
 at its actual feeds, and the cap is itself clamped to an absolute 30 s ceiling — so
 dead-board detection is bounded on every profile, and a legitimate slow-feed job is not
 timed out by a profile-only budget. While such a wait is in progress the streamer polls
-`?`: if the controller reports the beam on (S > 0) with no motion for ~2 s, the daemon
-intervenes exactly like the watchdog (feed hold → M5 → soft reset, `_homed` cleared).
+`?`: if the controller reports the beam on (S > 0) with no meaningful motion for the
+no-motion threshold, the daemon intervenes exactly like the watchdog (feed hold → M5 →
+soft reset, `_homed` cleared). The threshold is 2 s between lines and, inside an extended
+ok-wait, at least `max(5 s, stream_timeout)` — the only live ok-latency measurement with
+the beam on (a force-synced `G1 F300` acked after 2.115 s, of which only ~0.25 s can be
+motion) sits well below it, so a healthy burn has real headroom.
 Motion means *meaningful progress*: the head must advance at least 0.5 mm/s (30 mm/min)
 since the last progress sample — a single 0.001 mm tick or a crawl below that rate (the
 T1 Pro clamps `F0.001` to `FS 1.0` and creeps at ~0.35 mm/s) counts as no-motion and

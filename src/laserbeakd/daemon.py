@@ -244,6 +244,13 @@ _PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
 PROBE_TIMEOUT_RANGE_S = (0.1, 5.0)
 PROBE_SETTLE_RANGE_S = (0.0, 3.0)
 
+# LBK-36: floor (seconds) for the IN-WAIT beam-on/no-motion rule. The only live ok-latency
+# measurement on the reference board with the beam on is 2.115 s on a force-synced
+# `G1 F300` (only ~0.25 s of which can be motion), so a 2.0 s in-wait threshold left
+# ~0.1-0.3 s of headroom on a healthy burn. The between-line rule stays at 2.0 s; the
+# in-wait rule is at least this floor and at least `stream_timeout`.
+IN_WAIT_NO_MOTION_FLOOR_S = 5.0
+
 
 def _same_port(a: str, b: str) -> bool:
     """Case/whitespace-insensitive port compare (`com8` == `COM8`; `/dev/ttyUSB0` exact)."""
@@ -390,6 +397,7 @@ class Daemon:
         watchdog_interval: float = 0.2,
         watchdog_no_motion_s: float = 2.0,
         min_progress_rate_mm_s: float = MIN_PROGRESS_RATE_MM_S,
+        in_wait_no_motion_s: float | None = None,
     ):
         self.roots = roots.ensure()
         self.store = ProfileStore(roots)
@@ -401,6 +409,14 @@ class Daemon:
         self.token_ttl = token_ttl
         self.watchdog_interval = watchdog_interval
         self.watchdog_no_motion_s = watchdog_no_motion_s
+        # LBK-36: the in-wait (beam-on, planner-synced ok pending) no-motion threshold is
+        # deliberately well above the live ok latency: max(5 s, stream_timeout) unless a
+        # caller overrides it explicitly (tests).
+        self.in_wait_no_motion_s = (
+            max(float(watchdog_no_motion_s), IN_WAIT_NO_MOTION_FLOOR_S, float(stream_timeout))
+            if in_wait_no_motion_s is None
+            else float(in_wait_no_motion_s)
+        )
         # LBK-32: minimum head speed that counts as real progress (mm/s); a creep below
         # it is treated as beam-on/no-motion
         self.min_progress_rate_mm_s = float(min_progress_rate_mm_s)
@@ -1181,7 +1197,14 @@ class Daemon:
                 if acquired:
                     self._serial_lock.release()
 
-    def _note_watchdog_status(self, st: dict, state: dict, now: float | None = None) -> tuple[str | None, bool]:
+    def _note_watchdog_status(
+        self,
+        st: dict,
+        state: dict,
+        now: float | None = None,
+        *,
+        no_motion_s: float | None = None,
+    ) -> tuple[str | None, bool]:
         """Apply the beam-on / no-motion rule to one controller status sample.
 
         Shared by the between-line poll and the in-wait observer (LBK-27), so the rule
@@ -1195,8 +1218,13 @@ class Daemon:
 
         LBK-35: a report with no position field is UNKNOWN (not "not moving"): the
         reported feed is used as the available evidence instead.
+
+        `no_motion_s` selects the threshold: the between-line rule keeps
+        `watchdog_no_motion_s` (2 s); the in-wait observer passes `in_wait_no_motion_s`
+        (LBK-36: >= max(5 s, stream_timeout)).
         """
         now = time.monotonic() if now is None else now
+        threshold = self.watchdog_no_motion_s if no_motion_s is None else float(no_motion_s)
         tracker = state.get("progress")
         if tracker is None:
             tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
@@ -1207,7 +1235,7 @@ class Daemon:
         if moved:
             state["last_motion_at"] = now
         laser_on = bool(st.get("spindle"))
-        if laser_on and (now - state["last_motion_at"]) >= self.watchdog_no_motion_s:
+        if laser_on and (now - state["last_motion_at"]) >= threshold:
             return "laser_on_no_motion", moved
         return None, moved
 
@@ -1239,7 +1267,9 @@ class Daemon:
 
         def observe(st: dict[str, Any]) -> str | None:
             self._last_machine_status = st
-            reason, _moved = self._note_watchdog_status(st, wd_state)
+            reason, _moved = self._note_watchdog_status(
+                st, wd_state, no_motion_s=self.in_wait_no_motion_s
+            )
             return reason
 
         return observe
