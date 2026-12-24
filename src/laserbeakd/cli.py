@@ -200,15 +200,26 @@ def main(argv: list[str] | None = None) -> int:
         daemon = Daemon(roots)
         admin_server = DaemonServer(daemon, host=args.host, port=0, admin=True, publish=False)
         admin_info = admin_server.start()
-        server = DaemonServer(daemon, host=args.host, port=args.port)
-        info = server.start(extra={"admin_port": admin_info["port"]})
+        # LBK-38(h): start the HTTP facade before the RPC server so its endpoint is
+        # published in daemon.json (`"http": {"host": ..., "port": ...}`), not only on
+        # stdout — a client that discovers the daemon from daemon.json can then find it
         http_server = None
+        http_info: dict | None = None
+        http_error: str | None = None
         if args.http or http_enabled(roots):
             http_server = HttpApiServer(daemon, port=args.http_port)
             try:
-                info["http"] = http_server.start()
+                http_info = http_server.start()
             except OSError as e:
-                info["http_error"] = str(e)
+                http_error = str(e)
+                http_server = None
+        extra: dict = {"admin_port": admin_info["port"]}
+        if http_info is not None:
+            extra["http"] = http_info
+        if http_error is not None:
+            extra["http_error"] = http_error
+        server = DaemonServer(daemon, host=args.host, port=args.port)
+        info = server.start(extra=extra)
         print(json.dumps(info), flush=True)
 
         stop = {"flag": False}

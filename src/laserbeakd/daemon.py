@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import os
 import re
 import threading
 import time
@@ -243,6 +245,9 @@ _PARK_LINES = {"G0 X0.000 Y0.000", "G0 X0 Y0"}
 # the controller's reset line for an arbitrary time.
 PROBE_TIMEOUT_RANGE_S = (0.1, 5.0)
 PROBE_SETTLE_RANGE_S = (0.0, 3.0)
+# LBK-38(c): numeric baud bounds for rpc_probe. 0 is NOT "use the default" and absurd
+# values must not reach the serial factory.
+PROBE_BAUD_RANGE = (1, 4_000_000)
 
 # LBK-36: floor (seconds) for the IN-WAIT beam-on/no-motion rule. The only live ok-latency
 # measurement on the reference board with the beam on is 2.115 s on a force-synced
@@ -252,9 +257,31 @@ PROBE_SETTLE_RANGE_S = (0.0, 3.0)
 IN_WAIT_NO_MOTION_FLOOR_S = 5.0
 
 
+def _normalize_port(port: str) -> str:
+    """Normalise a serial port name for the ownership compare (LBK-38a).
+
+    Strips the Windows device-namespace prefix (`\\\\.\\FAKE0` / `//./FAKE0` → `FAKE0`) and
+    dereferences POSIX aliases (`/dev/serial/by-id/...` → the real tty) with `realpath`.
+    """
+    s = str(port).strip()
+    if s.lower().startswith(("\\\\.\\", "//./")):
+        s = s[4:]
+    if s.startswith("/"):
+        try:
+            s = os.path.realpath(s)
+        except OSError:
+            pass
+        return s.rstrip("/").lower()
+    return s.lower()
+
+
 def _same_port(a: str, b: str) -> bool:
-    """Case/whitespace-insensitive port compare (`com8` == `COM8`; `/dev/ttyUSB0` exact)."""
-    return a.strip().lower() == b.strip().lower()
+    """Case/whitespace-insensitive port compare that resolves aliases (LBK-38a).
+
+    `com8` == `COM8` == `\\\\.\\COM8`; `/dev/serial/by-id/usb-X` == its real tty when the
+    symlink resolves to it.
+    """
+    return _normalize_port(a) == _normalize_port(b)
 
 
 _MOVE_RE = re.compile(r"^(G0|G1)(?=\s|$|[XYZFS])")
@@ -278,8 +305,13 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
         if profile.laser_mode != 1:
             return "laser-on line in a profile with $32 != 1"
         m = _SPEED_RE.search(s)
-        if m and float(m.group(1)) > profile.s_scale.max:
-            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if m:
+            speed = float(m.group(1))
+            if speed <= 0:
+                # LBK-38(f): symmetric with F — S <= 0 is never a valid laser-on speed
+                return f"S{m.group(1)} must be > 0 on a laser-on line"
+            if speed > profile.s_scale.max:
+                return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         if not homed and profile.homing.require_homed:
             return "motion/laser line while not homed"
         return None
@@ -297,8 +329,13 @@ def validate_stream_line(line: str, profile: MachineProfile, homed: bool) -> str
             if v < lo - 1e-6 or v > hi + 1e-6:
                 return f"{axis}{val} outside envelope [{lo:g}, {hi:g}]"
         m = _SPEED_RE.search(s)
-        if m and float(m.group(1)) > profile.s_scale.max:
-            return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
+        if m:
+            speed = float(m.group(1))
+            if speed <= 0:
+                # LBK-38(f): symmetric with F — S <= 0 is never a valid laser-on speed
+                return f"S{m.group(1)} must be > 0 on a motion line"
+            if speed > profile.s_scale.max:
+                return f"S{m.group(1)} exceeds $30={profile.s_scale.max:g}"
         m = _FEED_RE.search(s)
         if m:
             feed = float(m.group(1))
@@ -517,46 +554,51 @@ class Daemon:
         profile = self._active_profile()
         baud = baud or profile.transport.baud
         settle = self.settle if self.settle is not None else profile.transport.settle_s
-        self.detach()
-        conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
-        # drain whatever the board emits on open (only boards that reset on open emit
-        # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
-        deadline = time.monotonic() + settle
-        while time.monotonic() < deadline:
-            raw = conn.readline()
-            if not raw:
-                time.sleep(0.01)
-        self._streamer = GrblStreamer(
-            conn,
-            timeout=self.stream_timeout,
-            planner_sync=profile.laser_mode == 1,
-            rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
-            # cap the queued-motion estimate at a full bed traversal at the profile's
-            # minimum feed (absolute ceiling applied inside: LBK-26)
-            max_queued_motion_s=queued_motion_budget_s(profile),
-            # in-wait `?` cadence for the beam-on/no-motion rule (LBK-27); kept well
-            # inside the extension window (stream_timeout + sync_margin_s)
-            sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
-        )
-        self._port = port
-        self._homed = False
-        self._last_machine_status = None
-        self._serial_lost = False
-        self._serial_lost_error = None
+        # LBK-38(b): attach/detach are serialised with probe and the stream (the serial lock)
+        # so a probe in flight cannot race an attach on the same port
+        with self._serial_lock:
+            self.detach()
+            conn = self.serial_factory(port=port, baudrate=baud, timeout=0.1)
+            # drain whatever the board emits on open (only boards that reset on open emit
+            # boot noise; the T1 Pro does not — see probe() and transport.reset_on_open)
+            deadline = time.monotonic() + settle
+            while time.monotonic() < deadline:
+                raw = conn.readline()
+                if not raw:
+                    time.sleep(0.01)
+            self._streamer = GrblStreamer(
+                conn,
+                timeout=self.stream_timeout,
+                planner_sync=profile.laser_mode == 1,
+                rapid_feed_mm_per_min=profile.feed_max_mm_per_min,
+                # cap the queued-motion estimate at a full bed traversal at the profile's
+                # minimum feed (absolute ceiling applied inside: LBK-26)
+                max_queued_motion_s=queued_motion_budget_s(profile),
+                # in-wait `?` cadence for the beam-on/no-motion rule (LBK-27); kept well
+                # inside the extension window (stream_timeout + sync_margin_s)
+                sync_poll_s=max(0.05, min(self.watchdog_interval, 0.25)),
+            )
+            self._port = port
+            self._homed = False
+            self._last_machine_status = None
+            self._serial_lost = False
+            self._serial_lost_error = None
         return {"port": port, "baud": baud, "attached": True}
 
     def detach(self) -> None:
-        if self._streamer is not None:
-            try:
-                self._streamer.close()
-            except Exception:
-                pass
-        self._streamer = None
-        self._port = None
-        self._homed = False
-        self._last_machine_status = None
-        self._serial_lost = False
-        self._serial_lost_error = None
+        # LBK-38(b): serialised with probe/attach/stream
+        with self._serial_lock:
+            if self._streamer is not None:
+                try:
+                    self._streamer.close()
+                except Exception:
+                    pass
+            self._streamer = None
+            self._port = None
+            self._homed = False
+            self._last_machine_status = None
+            self._serial_lost = False
+            self._serial_lost_error = None
 
     def _mark_serial_lost(self, error: str, line: str | None = None) -> None:
         """LBK-37: the serial link is gone — drop every piece of state that assumed it.
@@ -699,14 +741,20 @@ class Daemon:
         if attached and not self.is_job_running():
             # Never poll the serial port while a job is streaming: the stream owns the
             # reader and a concurrent `?` would swallow `ok` lines (return the cache instead).
+            # LBK-38(b): never block on the serial lock either — a probe in flight can hold
+            # it for seconds, so take it only when it is free and otherwise serve the cache.
             poll_error: str | None = None
-            try:
-                with self._serial_lock:
+            polled = False
+            if self._serial_lock.acquire(blocking=False):
+                try:
                     self._last_machine_status = self._streamer.request_status()
-            except OSError as e:
-                poll_error = str(e)
-            except (GrblTimeout, GrblDeviceError):
-                pass
+                    polled = True
+                except OSError as e:
+                    poll_error = str(e)
+                except (GrblTimeout, GrblDeviceError):
+                    pass
+                finally:
+                    self._serial_lock.release()
             if poll_error is not None:
                 # LBK-37: the link is gone — mark it lost instead of keeping the cache
                 self._mark_serial_lost(poll_error)
@@ -721,6 +769,7 @@ class Daemon:
                         "wpos": None,
                         "mpos": None,
                         "fs": None,
+                        "machine_status_stale": False,
                     }
                 )
             else:
@@ -728,6 +777,7 @@ class Daemon:
                 out["wpos"] = (self._last_machine_status or {}).get("wpos")
                 out["mpos"] = (self._last_machine_status or {}).get("mpos")
                 out["fs"] = (self._last_machine_status or {}).get("fs")
+                out["machine_status_stale"] = not polled
         return out
 
     def rpc_get_job(self, session: Session, params: dict) -> dict:
@@ -875,24 +925,64 @@ class Daemon:
         cands = match_ports(self.store.list_machines(), ports)
         return {"ports": [c.to_dict() for c in cands]}
 
+    def _audit_probe(self, session: Session, port: str, result: str, **args: Any) -> None:
+        """Write a probe audit record tied to the requesting session (LBK-38d)."""
+        self.audit(
+            session.actor,
+            "probe",
+            {"port": port, "session_id": session.id, **args},
+            result,
+        )
+
+    @staticmethod
+    def _probe_baud(raw: Any) -> int:
+        """Validate rpc_probe's `baud` numerically (LBK-38c).
+
+        0 is NOT "use the default" (an explicit 0 is rejected), non-numeric values are a
+        params error instead of an uncaught ValueError, and out-of-range values are
+        refused instead of being handed to the serial factory.
+        """
+        lo, hi = PROBE_BAUD_RANGE
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}")
+        try:
+            val = float(raw)
+        except (TypeError, ValueError) as e:
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}") from e
+        if not math.isfinite(val) or val != int(val):
+            raise RpcError(ERR_PARAMS, f"baud must be an integer, got {raw!r}")
+        baud = int(val)
+        if not (lo <= baud <= hi):
+            raise RpcError(ERR_PARAMS, f"baud must be between {lo} and {hi}, got {baud}")
+        return baud
+
     def rpc_probe(self, session: Session, params: dict) -> dict:
         """Probe a serial port. NOT read-only: it may send one Ctrl-X soft reset (LBK-29).
 
         Gated like the state-mutating operation it is:
         - refused while a job is preparing/streaming (a reset would abort the burn),
-        - refused against the port the daemon already owns (attach must have released it),
-        - serialised with `_serial_lock` against attach/detach/stream,
-        - `timeout`/`settle` are clamped to PROBE_*_RANGE_S,
-        - audited (result `soft_reset` when 0x18 was actually sent), and `_homed` is
-          cleared whenever a reset was sent because the position reference is gone.
+        - refused against the port the daemon already owns (attach must have released it;
+          aliases like `\\\\.\\FAKE0` and `/dev/serial/by-id/...` are resolved — LBK-38a),
+        - serialised with `_serial_lock` against attach/detach/stream (attach and detach
+          take the lock too, LBK-38b; `get_status` never blocks on it),
+        - `baud` validated numerically against PROBE_BAUD_RANGE, `timeout`/`settle` clamped
+          to PROBE_*_RANGE_S,
+        - audited with the requesting `session_id` (result `soft_reset` when 0x18 was
+          actually sent), and `_homed` is cleared whenever a reset was sent because the
+          position reference is gone.
         """
         port = params.get("port")
         if not port:
             raise RpcError(ERR_PARAMS, "port is required")
         port = str(port)
-        baud = int(params.get("baud") or 115200)
-        if baud <= 0:
-            raise RpcError(ERR_PARAMS, "baud must be positive")
+        raw_baud = params.get("baud", 115200)
+        if raw_baud is None:
+            raw_baud = 115200
+        try:
+            baud = self._probe_baud(raw_baud)
+        except RpcError:
+            self._audit_probe(session, port, "denied:params", baud=raw_baud)
+            raise
         try:
             timeout = float(params.get("timeout", 2.0))
             settle = float(params.get("settle", 1.5))
@@ -903,13 +993,13 @@ class Daemon:
         timeout = min(max(timeout, PROBE_TIMEOUT_RANGE_S[0]), PROBE_TIMEOUT_RANGE_S[1])
         settle = min(max(settle, PROBE_SETTLE_RANGE_S[0]), PROBE_SETTLE_RANGE_S[1])
         if self.is_job_running():
-            self.audit(session.actor, "probe", {"port": port}, "denied:busy")
+            self._audit_probe(session, port, "denied:busy")
             raise RpcError(
                 ERR_BUSY,
                 "probe refused while a job is running: it can issue a Ctrl-X soft reset",
             )
         if self._port is not None and _same_port(port, self._port):
-            self.audit(session.actor, "probe", {"port": port}, "denied:attached")
+            self._audit_probe(session, port, "denied:attached")
             raise RpcError(
                 ERR_BUSY,
                 f"probe refused on {port!r}: the daemon owns that port; detach first",
@@ -926,18 +1016,15 @@ class Daemon:
                 # a soft reset wiped the controller's position reference; never leave a
                 # stale homed flag behind (conservative even when the port name differs)
                 self._homed = False
-        self.audit(
-            session.actor,
-            "probe",
-            {
-                "port": port,
-                "baud": baud,
-                "timeout_s": timeout,
-                "settle_s": settle,
-                "reset_used": r.reset_used,
-                "banner_source": r.banner_source,
-            },
+        self._audit_probe(
+            session,
+            port,
             "soft_reset" if r.reset_used else ("ok" if r.ok else "error"),
+            baud=baud,
+            timeout_s=timeout,
+            settle_s=settle,
+            reset_used=r.reset_used,
+            banner_source=r.banner_source,
         )
         out = r.to_dict()
         out["timeout_s"] = timeout

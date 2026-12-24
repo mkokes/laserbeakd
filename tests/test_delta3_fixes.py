@@ -9,7 +9,7 @@ import time
 import pytest
 from test_delta2_fixes import CRAFTED_PARK, Harness, MovingFake
 
-from laserbeakd.daemon import Daemon, RpcError
+from laserbeakd.daemon import Daemon, RpcError, validate_stream_line
 from laserbeakd.fake_serial import FakeGrblSerial
 from laserbeakd.paths import resolve_roots
 from laserbeakd.profiles import MachineProfile
@@ -869,3 +869,188 @@ def test_get_status_poll_on_a_dead_link_marks_it_lost_and_never_serves_the_cache
     st2 = d.handle(reader, "get_status", {})
     assert st2["link"] == "lost" and st2["machine_status"] is None
     assert len([r for r in _audit(h) if r["action"] == "serial_lost"]) == 1
+
+
+# --------------------------------------------------------------------------- #
+# LBK-38: minors group (D3-6..D3-12 + observations)
+# --------------------------------------------------------------------------- #
+def test_same_port_resolves_windows_and_posix_aliases():
+    from laserbeakd.daemon import _normalize_port, _same_port
+
+    # (a) Windows device namespace prefix
+    assert _same_port("\\\\.\\FAKE0", "FAKE0")
+    assert _same_port("//./fake0", "FAKE0")
+    assert _same_port("  COM8 ", "com8")
+    assert not _same_port("FAKE0", "FAKE1")
+    # (a) POSIX path normalisation (realpath) — `..` segments collapse
+    assert _same_port("/dev/serial/../ttyUSB0", "/dev/ttyUSB0")
+    assert _normalize_port("/dev/serial/by-id/..") == _normalize_port("/dev/serial")
+    assert not _same_port("/dev/ttyUSB0", "/dev/ttyUSB1")
+
+
+def test_probe_refuses_an_alias_of_the_attached_port(tmp_path):
+    import os
+
+    h = Harness(tmp_path, fake_kwargs={"reset_on_open": False, "banner_on_nudge": False})
+    d = h.daemon
+    s = h.session("machine")
+    d.handle(s, "attach", {"port": "FAKE0"})
+    d.handle(s, "home", {})
+    reader = h.session("read")
+    before = len(_written(h))
+    for alias in ("FAKE0", "\\\\.\\FAKE0", "//./FAKE0", "  fake0 "):
+        with pytest.raises(RpcError) as exc:
+            d.handle(reader, "probe", {"port": alias, "settle": 0.01, "timeout": 0.2})
+        assert exc.value.code == -32003, f"{alias!r} bypassed the owned-port refusal"
+        assert "owns that port" in exc.value.message
+    assert b"\x18" not in _written(h)[before:]
+    assert d._homed is True
+
+    # a POSIX symlink alias resolves to the attached port too (skip the symlink part where
+    # symlinks are unavailable, e.g. unprivileged Windows)
+    real = tmp_path / "ttyUSB0"
+    alias = tmp_path / "by-id-usb-X"
+    try:
+        os.symlink(real, alias)
+    except (OSError, NotImplementedError):
+        return
+    d.detach()
+    d.handle(s, "attach", {"port": "/dev/ttyUSB0"})
+    with pytest.raises(RpcError) as exc:
+        d.handle(reader, "probe", {"port": "/dev/serial/by-id/usb-X", "settle": 0.01})
+    assert exc.value.code == -32003
+
+
+def test_attach_is_serialised_with_a_probe_and_get_status_stays_non_blocking(tmp_path):
+    import threading
+
+    h = Harness(tmp_path, fake_kwargs={"reset_on_open": False, "banner_on_nudge": False})
+    d = h.daemon
+    ops = h.session("machine")
+    reader = h.session("read")
+    d.handle(ops, "attach", {"port": "FAKE0"})
+    assert d.handle(reader, "get_status", {})["machine_status_stale"] is False
+
+    results: dict = {}
+
+    def run_probe():
+        results["probe"] = d.handle(reader, "probe", {"port": "FAKE1", "settle": 0.8, "timeout": 0.5})
+
+    t = threading.Thread(target=run_probe, daemon=True)
+    t.start()
+    time.sleep(0.15)  # the probe now holds the serial lock inside its settle drain
+
+    t0 = time.monotonic()
+    st = d.handle(reader, "get_status", {})
+    status_elapsed = time.monotonic() - t0
+    assert status_elapsed < 0.3, f"get_status blocked {status_elapsed:.2f}s on the probe's lock"
+    assert st["machine_status_stale"] is True, "a cached sample served behind a probe is stale"
+
+    t0 = time.monotonic()
+    out = d.handle(ops, "attach", {"port": "FAKE0"})
+    attach_elapsed = time.monotonic() - t0
+    t.join(timeout=5)
+    assert out["attached"] is True
+    assert attach_elapsed >= 0.3, f"attach was not serialised with the probe ({attach_elapsed:.2f}s)"
+    assert results["probe"]["ok"] is True
+
+
+def test_probe_baud_is_validated_numerically_and_audited_with_the_session(tmp_path):
+    from laserbeakd.daemon import PROBE_BAUD_RANGE
+
+    assert PROBE_BAUD_RANGE == (1, 4_000_000)
+    h = Harness(tmp_path)
+    d = h.daemon
+    reader = h.session("read")
+    bad_values = ["abc", 0, -1, 10**12, True, 115200.5, float("nan"), [115200], {"baud": 1}]
+    for bad in bad_values:
+        with pytest.raises(RpcError) as exc:
+            d.handle(
+                reader, "probe", {"port": "FAKE1", "baud": bad, "settle": 0.01, "timeout": 0.2}
+            )
+        assert exc.value.code == -32602, f"baud={bad!r} -> {exc.value.code}: {exc.value.message}"
+        assert "baud" in exc.value.message
+    assert h.fakes == [], "no invalid baud may reach the serial factory"
+    recs = [r for r in _audit(h) if r["action"] == "probe"]
+    assert len(recs) == len(bad_values)
+    assert all(r["result"] == "denied:params" for r in recs)
+    assert all(r["args"]["session_id"] == reader.id for r in recs)
+
+    # a valid explicit baud still works; the audit names the session and the baud
+    out = d.handle(reader, "probe", {"port": "FAKE1", "baud": 9600, "settle": 0.02, "timeout": 0.3})
+    assert out["ok"] is True
+    rec = [r for r in _audit(h) if r["action"] == "probe"][-1]
+    assert rec["args"]["session_id"] == reader.id
+    assert rec["args"]["baud"] == 9600
+    assert rec["args"]["port"] == "FAKE1"
+
+
+def test_legacy_min_feed_below_the_floor_is_clamped_with_a_warning_not_rejected():
+    d = json.loads(json.dumps(T1_PRO_DICT))
+    d["min_feed_mm_per_min"] = 5  # valid under the pre-LBK-26 schema
+    with pytest.warns(UserWarning, match="below the 10 mm/min floor; clamping to 10"):
+        p = MachineProfile.from_dict(d)
+    assert p.min_feed_mm_per_min == 10.0
+    # still rejected: non-positive and non-numeric values
+    from laserbeakd.profiles import ValidationError
+
+    for bad in (0, -1, -60, "300", True, None, [10]):
+        d2 = json.loads(json.dumps(T1_PRO_DICT))
+        d2["min_feed_mm_per_min"] = bad
+        with pytest.raises(ValidationError):
+            MachineProfile.from_dict(d2)
+
+
+def test_validate_stream_line_rejects_zero_and_negative_speed(tmp_path):
+    p = MachineProfile.from_dict(T1_PRO_DICT)
+    for bad in ("M3 S0", "M3 S-5", "M4 S-1", "G1 X10 Y10 S-5", "G0 X10 Y10 S0", "g1 x10 y10 s-5"):
+        v = validate_stream_line(bad, p, True)
+        assert v is not None and "must be > 0" in v, f"{bad} should be rejected, got {v!r}"
+    assert validate_stream_line("M3 S150", p, True) is None
+    assert validate_stream_line("G1 X10 Y10 S150", p, True) is None
+    # the send path stops the beam instead of streaming a negative-speed line
+    h = Harness(tmp_path)
+    d, s, job = h.start_stream(gcode="G21\nG90\nM3 S-5\nM5\n")
+    d.wait_for_job(timeout=5)
+    result = _result(job)
+    assert result["end_state"] == "GuardViolation"
+    assert any("must be > 0" in e for e in result["errors"])
+    assert b"S-5" not in _written(h)
+    assert b"\x18" in _written(h)
+
+
+def test_daemon_json_publishes_the_http_endpoint(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from test_delta2_fixes import _http
+
+    data = str(tmp_path / "data")
+    env = dict(os.environ)
+    env.pop("LASERBEAKD_HOME", None)
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "laserbeakd", "--data-dir", data, "serve", "--http", "--http-port", "0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    info_path = tmp_path / "data" / "daemon.json"
+    try:
+        info = json.loads(proc.stdout.readline())
+        published = json.loads(info_path.read_text(encoding="utf-8"))
+        assert published["admin_port"] > 0
+        assert "http" in published, "daemon.json must publish the HTTP endpoint with --http"
+        assert published["http"]["host"] == "127.0.0.1"
+        assert published["http"]["port"] > 0
+        assert published["http"] == info["http"]
+        code, body = _http(published["http"]["port"], "/health")
+        assert code == 200 and body["ok"] is True
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        for stream in (proc.stdout, proc.stderr):
+            if stream is not None:
+                stream.close()

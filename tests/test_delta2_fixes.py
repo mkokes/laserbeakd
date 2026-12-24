@@ -159,7 +159,7 @@ def test_t1_pro_budget_stays_inside_the_ceiling(tmp_path):
     assert h.daemon._streamer.motion.max_queued_s == pytest.approx(22.0)
 
 
-@pytest.mark.parametrize("bad", [0, -1, 0.001, -60, 0.5, "300", True, None])
+@pytest.mark.parametrize("bad", [0, -1, -60, "300", True, None])
 def test_min_feed_floor_is_validated(bad):
     d = _big_profile()
     d["min_feed_mm_per_min"] = bad

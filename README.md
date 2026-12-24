@@ -58,9 +58,13 @@ tmp/
   board only produces garbage boot output — do not rely on it. Disable sleep /
   USB selective suspend during long jobs. `probe` is therefore **not read-only**: it can
   send one Ctrl-X soft reset, so the daemon refuses it while a job is running or against
-  the port it already owns (detach first), serialises it with the serial lock, clamps its
-  `timeout`/`settle`, audits it (`result: soft_reset` when 0x18 was sent) and clears the
-  daemon's `homed` flag whenever a reset was actually sent.
+  the port it already owns (detach first; aliases like `\\.\COM8` and
+  `/dev/serial/by-id/...` are resolved before the compare), serialises it with the serial
+  lock (attach/detach take the same lock; `get_status` never blocks on it — it returns the
+  cached sample flagged `machine_status_stale`), validates `baud` numerically against
+  1–4 000 000 and clamps its `timeout`/`settle`, audits it with the requesting
+  `session_id` (`result: soft_reset` when 0x18 was sent) and clears the daemon's `homed`
+  flag whenever a reset was actually sent.
 - **Linux:** in-kernel `ch341` module, no driver install. Add the user to the
   `dialout` group (or a udev rule) for `/dev/ttyUSB*` access.
 - **macOS:** may need the WCH `CH34xVCPDriver` (unverified). Device appears
@@ -69,13 +73,22 @@ tmp/
 Verified device: Hanboost T1 Pro, GRBL 1.1h vendor fork (`PRODUCER:THMG LS WIFI V1.1`),
 115200 baud, LF-only line endings, 55×55 mm bed, `$30=1000`, `$32=1`, origin bottom-left.
 
+Machine profiles carry `min_feed_mm_per_min` (slowest feed the machine is qualified to run;
+it bounds the queued-motion budget). It must be positive and at least 10 mm/min: a
+pre-LBK-26 profile that declares a positive value below the floor (e.g. `5`) still loads —
+it is clamped to 10 mm/min with a `UserWarning` telling you to migrate the file — while
+zero, negative and non-numeric values are rejected. `min_feed_mm_per_min` above
+`feed_max_mm_per_min` is rejected.
+
 ## Daemon & JSON-RPC surface
 
 `laserbeakd serve` runs the daemon and exposes newline-delimited **JSON-RPC 2.0 over
 loopback TCP** (`127.0.0.1`, ephemeral port by default; loopback only, never a public
 interface). Loopback TCP is the one local-IPC mechanism identical on Windows, Linux and
 macOS. The bound endpoint is published in `<data_root>/daemon.json`
-(`{"host": "127.0.0.1", "port": ..., "pid": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+(`{"host": "127.0.0.1", "port": ..., "pid": ..., "admin_port": ...}`); `laserbeakd.rpc.DaemonClient` reads it.
+With the HTTP facade enabled (`--http` or `settings.http_enabled`) the facade endpoint is
+published there too as `"http": {"host": "127.0.0.1", "port": ...}` (or `http_error`).
 
 Methods: `ping`, `get_status`, `get_job`, `list_jobs`, `list_machines`, `use_machine`,
 `get_profile`, `set_profile`, `detect_device`, `probe`, `attach`, `arm_job`, `prepare_job`,
@@ -93,7 +106,8 @@ A per-machine slot lock refuses concurrent sends.
 
 Safety gate: per-session levels expire after the idle timeout; `send` and `set_profile`
 grants are single-use and expire; every streamed line is re-checked for the envelope,
-S/F caps and homed-before-move; a stopped-sender watchdog (client disconnect, `ok`
+S/F caps and homed-before-move (`S <= 0` and `F <= 0` are both refused on laser-on/motion
+lines); a stopped-sender watchdog (client disconnect, `ok`
 timeout, or status showing beam-on with no motion) does feed-hold → M5 → soft reset and
 records the offending line; `frame` is a beam-off G0 trace; there is no standalone
 fire/laser-on tool. An unparseable status report (`<Run|MPos:1.0,zzz,0.0|…>`, wire noise)
