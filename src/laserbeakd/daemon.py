@@ -1600,7 +1600,7 @@ class Daemon:
             return None
         self._last_machine_status = st
         reason, _moved = self._note_watchdog_status(
-            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s()
+            st, state, now, expected_rate_mm_s=streamer.expected_rate_mm_s(now)
         )
         return reason
 
@@ -1618,12 +1618,14 @@ class Daemon:
         """
 
         def observe(st: dict[str, Any]) -> str | None:
+            now = time.monotonic()
             self._last_machine_status = st
             reason, _moved = self._note_watchdog_status(
                 st,
                 wd_state,
+                now,
                 no_motion_s=self.in_wait_no_motion_s,
-                expected_rate_mm_s=streamer.expected_rate_mm_s(),
+                expected_rate_mm_s=streamer.expected_rate_mm_s(now),
             )
             return reason
 

@@ -304,6 +304,135 @@ def test_mixed_feed_job_completes_on_a_head_at_the_commanded_feeds(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# LBK-46 / D6-1: the FIFO yardstick advances by wall time during an ok-wait
+# --------------------------------------------------------------------------- #
+class _ScheduledMovingFake(MovingFake):
+    """MovingFake whose head speed follows a `(duration_s, mm_per_s)` schedule."""
+
+    def __init__(self, *, feed_schedule: list[tuple[float, float]], **kw):
+        self._schedule = list(feed_schedule)
+        self._run_started_at: float | None = None
+        super().__init__(advance_mm_per_s=0.0, **kw)
+
+    def _status_line(self) -> str:
+        if self.state == "Run":
+            now = time.monotonic()
+            if self._run_started_at is None:
+                self._run_started_at = now
+                self._adv_at = now
+            elapsed = now - self._run_started_at
+            acc = 0.0
+            rate = self._schedule[-1][1]
+            for dur, spd in self._schedule:
+                acc += dur
+                if elapsed < acc:
+                    rate = spd
+                    break
+            self._advance = rate
+        return super()._status_line()
+
+
+def test_expected_feed_advances_fifo_by_wall_time_without_external_drain():
+    m = MotionModel(rapid_feed_mm_per_min=1000.0)
+    m.note("G1 F300", 0.0)
+    m.note("G1 X2.500 Y0.000", 0.0)  # 2.5 mm at F300 = 0.5 s
+    m.note("G1 F20", 0.0)
+    m.note("G1 X3.500 Y0.000", 0.0)  # 1.0 mm at F20 = 3.0 s
+    assert m.expected_feed_mm_per_min(0.2) == 300.0
+    assert m.expected_feed_mm_per_min(0.6) == 20.0
+
+
+def test_fast_to_slow_sync_wait_does_not_false_trip_healthy_head(tmp_path):
+    # rev probe P1: fast pass (F300, 0.5 s) -> slow pass (F20, 3.0 s) -> M5 in one
+    # planner-synced wait, with the head moving at each segment's commanded feed.
+    # A frozen yardstick stays at F300 (required 0.45 mm/s) and false-trips at 1.2 s;
+    # advancing the FIFO by wall time switches to F20 at 0.5 s and completes done/Idle.
+    gcode = (
+        "G21\nG90\nM5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F300\n"
+        "G1 X3.500 Y1.000\n"  # 2.5 mm at F300 = 0.5 s
+        "G1 F20\n"
+        "G1 X4.500 Y1.000\n"  # 1.0 mm at F20 = 3.0 s
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=_ScheduledMovingFake,
+        fake_kwargs={
+            "laser_sync": True,
+            "run_spindle": 150,
+            "run_feed": 20,
+            "feed_schedule": [(0.5, 300 / 60.0), (10.0, 20 / 60.0)],
+        },
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=2.0,
+        in_wait_no_motion_s=1.2,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=gcode)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=20)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed >= 3.0
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done" and d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 10
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev and "laser_on_no_motion" not in ev
+    assert d._homed is True
+
+
+def test_slow_to_fast_sync_wait_catches_creep_in_fast_pass(tmp_path):
+    # rev probe P2: slow pass (F20, 0.9 s) -> fast pass (F300, 2.5 s) -> M5 in one
+    # planner-synced wait, with the head creeping at 0.2 mm/s (passes F20's 0.15 bar,
+    # fails F300's 0.45 bar). Advancing the FIFO catches the creep once F300 starts.
+    gcode = (
+        "G21\nG90\nM5\n"
+        "G0 X1.000 Y1.000\n"
+        "M3 S150\n"
+        "G1 F20\n"
+        "G1 X1.300 Y1.000\n"  # 0.3 mm at F20 = 0.9 s
+        "G1 F300\n"
+        "G1 X13.800 Y1.000\n"  # 12.5 mm at F300 = 2.5 s
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=MovingFake,
+        fake_kwargs={
+            "laser_sync": True,
+            "run_spindle": 150,
+            "run_feed": 300,
+            "advance_mm_per_s": 0.2,
+        },
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=2.0,
+        in_wait_no_motion_s=0.6,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=gcode)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=20)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 3.0
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
+    rec = [a for a in _audit(h) if a["action"] == "intervene"][-1]
+    motion = rec["args"]["motion"]
+    assert motion["expected_rate_mm_s"] == pytest.approx(5.0)
+    assert motion["required_rate_mm_s"] == pytest.approx(0.45)
+    assert motion["moved"] is False
+    assert d._homed is False
+
+
+# --------------------------------------------------------------------------- #
 # LBK-43 / D5-2: the extension cap is derived per job from the configured base
 # --------------------------------------------------------------------------- #
 def test_sync_extension_cap_is_derived_from_the_base_not_the_last_job():

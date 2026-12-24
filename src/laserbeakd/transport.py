@@ -655,8 +655,8 @@ class MotionModel:
         self._drain(time.monotonic() if now is None else now)
         return min(self.backlog_s, self.max_queued_s)
 
-    def expected_feed_mm_per_min(self) -> float | None:
-        """Expected feed (mm/min) of the motion a wait is draining (LBK-40 / LBK-42).
+    def expected_feed_mm_per_min(self, now: float | None = None) -> float | None:
+        """Expected feed (mm/min) of the motion a wait is draining (LBK-40 / LBK-42 / LBK-46).
 
         The commanded feed of the laser-mode (G1) segment the head is executing now —
         the head of the queued-motion FIFO — so the yardstick follows the segment at the
@@ -669,9 +669,12 @@ class MotionModel:
         feed setting rather than the rapid rate, so demanding rapid speed there would
         misjudge a healthy head, and the caller's absolute fallback rate covers it.
 
-        Does not drain the queue: the yardstick is frozen for the whole wait it is judging
-        (no mid-wait flip while an ok is pending).
+        When `now` is given, advances the FIFO by wall time first so a planner-synced
+        wait spanning a feed change (fast->slow or slow->fast) judges the head against
+        the segment it is executing at judgment time (LBK-46).
         """
+        if now is not None:
+            self._drain(now)
         if self._queued_segments:
             return self._queued_segments[0][1]
         if self.motion_mode == "G0":
@@ -840,18 +843,19 @@ class GrblStreamer:
         self._max_sync_extension_s = max(self._base_sync_extension_s, float(cap_s))
         return self._max_sync_extension_s
 
-    def expected_rate_mm_s(self) -> float | None:
-        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42).
+    def expected_rate_mm_s(self, now: float | None = None) -> float | None:
+        """Expected head speed (mm/s) of the motion being waited on, or None (LBK-40/42/46).
 
         The commanded feed of the segment the head is executing (MotionModel head of the
         queued-motion FIFO, modal F of the in-flight G1 as fallback) converted to mm/s;
-        the progress rule is relative to it, so a legitimate slow job is measured against
-        its own commanded feed and a creep is judged against the feed it was told to run
-        at. None when there is no motion model or no feed is known yet.
+        advances the FIFO to `now` (default current monotonic time) so a planner-synced
+        wait spanning a feed change tracks the segment executing at judgment time.
         """
         if self.motion is None:
             return None
-        feed = self.motion.expected_feed_mm_per_min()
+        feed = self.motion.expected_feed_mm_per_min(
+            time.monotonic() if now is None else now
+        )
         if feed is None or feed <= 0:
             return None
         return feed / 60.0
@@ -983,9 +987,9 @@ class GrblStreamer:
                 self._malformed_run = 0
                 self.last_status = st
                 now = time.monotonic()
-                # LBK-40: judge progress against the feed this wait is draining for
+                # LBK-40 / LBK-46: judge progress against the segment executing at `now`
                 if status_shows_motion(
-                    st, tracker, now, expected_rate_mm_s=self.expected_rate_mm_s()
+                    st, tracker, now, expected_rate_mm_s=self.expected_rate_mm_s(now)
                 ) and not clamped and poll_s > 0.0:
                     # meaningful motion: the planner is really executing, so a legitimate
                     # slow move may outlast the queued-motion budget — capped in total by
