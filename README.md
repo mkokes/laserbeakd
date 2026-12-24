@@ -120,7 +120,10 @@ intervenes exactly like the watchdog (feed hold → M5 → soft reset, `_homed` 
 Motion means *meaningful progress*: the head must advance at least 0.5 mm/s (30 mm/min)
 since the last progress sample — a single 0.001 mm tick or a crawl below that rate (the
 T1 Pro clamps `F0.001` to `FS 1.0` and creeps at ~0.35 mm/s) counts as no-motion and
-trips the rule. The wait may run past the ceiling only while the controller reports such
+trips the rule. A report with no position field at all (`$10` position bits off, or a fork
+that omits it) is unknown rather than stationary: the reported feed is used as the
+evidence instead, so a job at a real feed still completes while a zero-feed head still
+trips. The wait may run past the ceiling only while the controller reports such
 progress, and the total extension is itself capped at 60 s, so the worst-case ok-wait is
 `stream_timeout` + 30 s + 1 s margin + 60 s: a slow job is not cut off, but a silent,
 parked, creeping or endlessly "advancing" board still times out within the bound.

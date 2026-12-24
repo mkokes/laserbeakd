@@ -28,6 +28,11 @@ MIN_PROGRESS_RATE_MM_S = 0.5
 # the measured rate gets a little slack for poll jitter / rounding around the threshold.
 MIN_PROGRESS_DISPLACEMENT_MM = 0.005
 PROGRESS_RATE_TOLERANCE = 0.9
+# LBK-35: when the status report carries no position field at all (e.g. GRBL `$10` position
+# bits off, or a fork that omits it) motion is UNKNOWN — never "not moving". The reported
+# feed is then the only evidence: a feed at or above the profile floor (10 mm/min) counts
+# as motion, while a zero / below-floor feed (parked head) still lets the rule trip.
+MIN_PROGRESS_FEED_MM_PER_MIN = 10.0
 # LBK-32: hard cap (seconds) on the TOTAL time the in-wait motion evidence can add to an
 # ok-wait. The base wait is bounded by MAX_QUEUED_MOTION_S; this bounds the rest, so a
 # controller that reports endless "motion" cannot hold the wait (and the beam) open
@@ -219,6 +224,20 @@ class HeadProgress:
             return False
         self.anchor_pos, self.anchor_at = pos, now
         return True
+
+
+def status_shows_motion(st: dict[str, Any], progress: HeadProgress, now: float) -> bool:
+    """True when one parsed status sample is positive evidence of head motion.
+
+    LBK-32: with a position field, only meaningful progress counts (HeadProgress).
+    LBK-35: without a position field the sample is *unknown*, not "not moving": the
+    reported feed is used as the available evidence (a parked head reports feed 0).
+    """
+    pos = status_position(st)
+    if pos is None:
+        feed = status_feed_mm_per_min(st)
+        return feed is not None and feed >= MIN_PROGRESS_FEED_MM_PER_MIN
+    return progress.note(pos, now)
 
 
 def classify_line(line: str) -> tuple[str, str]:
@@ -737,7 +756,7 @@ class GrblStreamer:
                 self._malformed_run = 0
                 self.last_status = st
                 now = time.monotonic()
-                if tracker.note(status_position(st), now) and not clamped and poll_s > 0.0:
+                if status_shows_motion(st, tracker, now) and not clamped and poll_s > 0.0:
                     # meaningful motion: the planner is really executing, so a legitimate
                     # slow move may outlast the queued-motion budget — capped in total by
                     # hard_deadline (LBK-32)

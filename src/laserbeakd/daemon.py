@@ -35,7 +35,7 @@ from laserbeakd.transport import (
     HeadProgress,
     MotionModel,
     probe,
-    status_position,
+    status_shows_motion,
 )
 
 LEVELS = {"read": 0, "design": 1, "machine": 2}
@@ -1192,13 +1192,16 @@ class Daemon:
         at least `HeadProgress.min_rate_mm_s` since the last progress anchor — not any
         position delta. A head that ticks, oscillates or creeps slower than that is
         treated as no-motion (the timer keeps running) and the rule intervenes.
+
+        LBK-35: a report with no position field is UNKNOWN (not "not moving"): the
+        reported feed is used as the available evidence instead.
         """
         now = time.monotonic() if now is None else now
         tracker = state.get("progress")
         if tracker is None:
             tracker = HeadProgress(state.get("min_progress_mm_s", self.min_progress_rate_mm_s))
             state["progress"] = tracker
-        moved = tracker.note(status_position(st), now)
+        moved = status_shows_motion(st, tracker, now)
         if state.get("last_motion_at") is None:
             state["last_motion_at"] = now
         if moved:

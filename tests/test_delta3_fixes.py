@@ -547,3 +547,100 @@ def test_emit_gcode_never_raises_a_low_feed():
         bed_x=55, bed_y=55, margin=0.5, s_max=1000, feed_max=1000,
     )
     assert "G1 F60" in g and "F300" not in g
+
+
+# --------------------------------------------------------------------------- #
+# LBK-35: a status report with no position field used to abort healthy jobs
+# --------------------------------------------------------------------------- #
+class NoPositionFake(FakeGrblSerial):
+    """Fake whose status reports `FS` but no position field (GRBL `$10` position bits off)."""
+
+    def _status_line(self) -> str:
+        if self.state in ("Run", "Hold", "Idle"):
+            if self.state == "Idle":
+                feed, spindle = 0, 0
+            else:
+                feed = self.run_feed if self.run_feed is not None else self.settings.get("110", 0)
+                spindle = self.run_spindle
+            return f"<{self.state}|FS:{feed},{spindle}|Pn:XYZ>"
+        return f"<{self.state}>"
+
+
+def test_status_motion_evidence_without_a_position_field_uses_the_reported_feed():
+    from laserbeakd.transport import status_shows_motion
+
+    p = HeadProgress(min_rate_mm_s=0.5)
+    no_pos_running = {"state": "Run", "wpos": None, "mpos": None, "feed": 60.0, "spindle": 150.0}
+    no_pos_parked = {"state": "Run", "wpos": None, "mpos": None, "feed": 0.0, "spindle": 150.0}
+    no_pos_crawl = {"state": "Run", "wpos": None, "mpos": None, "feed": 1.0, "spindle": 150.0}
+    assert status_shows_motion(no_pos_running, p, 0.0) is True
+    assert status_shows_motion(no_pos_parked, p, 0.2) is False
+    assert status_shows_motion(no_pos_crawl, p, 0.4) is False  # below the feed floor
+    assert status_shows_motion({"state": "Run", "feed": None, "spindle": 150.0}, p, 0.6) is False
+
+
+def test_board_without_a_position_field_completes_a_legit_move(tmp_path):
+    # Audit A/B: a 3 s move on a fake that reports FS but no position. Pre-fix: Watchdog
+    # `laser_on_no_motion` at 2.42 s; the rule must treat the missing position as unknown
+    # (feed as evidence), not as "not moving".
+    gcode = (
+        "G21\n"
+        "G90\n"
+        "M5\n"
+        "G0 X14.250 Y13.250\n"
+        "M3 S150\n"
+        "G1 F60\n"
+        "G1 X14.250 Y16.250\n"  # 3 mm at F60 = 3 s of queued motion
+        "M5\n"
+    )
+    h = Harness(
+        tmp_path,
+        fake_cls=NoPositionFake,
+        fake_kwargs={"laser_sync": True, "run_spindle": 150, "run_feed": 60},
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=gcode)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed >= 2.5, "the fake should have withheld the trailing M5 ok for ~3 s"
+    assert d.state == "idle"
+    assert d._last_job["state"] == "done"
+    assert d._last_job["end_state"] == "Idle"
+    assert d._last_job["lines_ok"] == d._last_job["lines_total"] == 8
+    assert d._last_job["errors"] == []
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog" not in ev
+    assert "laser_on_no_motion" not in ev
+    assert d._homed is True
+    assert b"?" in _written(h), "the in-wait poll must have run (and the feed evidence used)"
+
+
+def test_parked_head_without_a_position_field_still_trips(tmp_path):
+    # No position AND no feed (parked head): the rule must still fire.
+    h = Harness(
+        tmp_path,
+        fake_cls=NoPositionFake,
+        fake_kwargs={"laser_sync": True, "run_spindle": 400, "run_feed": 0},
+        watchdog_interval=0.05,
+        watchdog_no_motion_s=0.25,
+        stream_timeout=0.3,
+    )
+    d, s, job = h.start_stream(gcode=CRAFTED_PARK)
+    t0 = time.monotonic()
+    d.wait_for_job(timeout=15)
+    elapsed = time.monotonic() - t0
+
+    assert elapsed < 3.0
+    assert d.state == "error"
+    result = _result(job)
+    assert result["end_state"] == "Watchdog"
+    ev = job.evidence_path.read_text(encoding="utf-8")
+    assert "# watchdog: laser_on_no_motion offending_line=M5" in ev
+    assert "ok_timeout" not in ev
+    written = _written(h)
+    assert b"!" in written and b"\x18" in written
+    assert d._homed is False
