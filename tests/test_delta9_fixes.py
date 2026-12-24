@@ -471,6 +471,7 @@ def test_seed_migrates_legacy_t1_pro_profile_preserving_user_edits(tmp_path):
     legacy["min_feed_mm_per_min"] = 200
     legacy["s_scale"] = {"max": 900, "power_pct": "S / 9"}
     legacy["grbl_settings"]["30"] = 900
+    del legacy["grbl_settings"]["32"]
     path = roots.machines_dir / "hanboost-t1-pro.json"
     path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
 
@@ -483,6 +484,9 @@ def test_seed_migrates_legacy_t1_pro_profile_preserving_user_edits(tmp_path):
     assert migrated.min_feed_mm_per_min == 200
     assert migrated.s_scale.max == 900
     assert migrated.grbl_settings["30"] == 900
+    assert migrated.grbl_settings["32"] == 1
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk["grbl_settings"]["32"] == 1
 
     # Idempotent on second call
     store.seed_defaults()
