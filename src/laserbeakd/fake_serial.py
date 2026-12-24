@@ -371,11 +371,8 @@ class FakeGrblSerial:
                 return
             if cmd.startswith(("G0", "G1")):
                 self.state = "Run"
-                if self.laser_sync:
-                    self._motion_running = True
+                self._motion_running = True
             sync = self._model_gcode(cmd)
-            if not self.laser_sync and cmd in ("M5", "M2", "M30") and self.state == "Run":
-                self.state = "Idle"
         else:
             self._emit("error:20")
             return
