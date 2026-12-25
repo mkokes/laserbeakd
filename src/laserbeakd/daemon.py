@@ -521,6 +521,8 @@ def frame_idle_wait_bound_s(
     y1 = _coord("y_max", wa.y - wa.margin_mm)
     path_mm = 2.0 * math.hypot(x0, y0) + 2.0 * (abs(x1 - x0) + abs(y1 - y0))
     gs = profile.grbl_settings or {}
+    # D12-8: fall back to feed_max_mm_per_min when $110/$111 are missing or unusable
+    # (non-numeric or <= 0); very low rapid rates are clamped by cap_s (120 s).
     rates = [
         float(gs[k])
         for k in ("110", "111")
@@ -1379,6 +1381,12 @@ class Daemon:
 
     def rpc_home(self, session: Session, params: dict) -> dict:
         streamer = self._require_streamer()
+        if streamer.stream_desynced and not streamer.try_restore_sync():
+            self.audit(session.actor, "home", {}, "denied:desync")
+            raise RpcError(
+                ERR_STATE,
+                "serial stream desynchronised after offset query timeout; re-attach the port",
+            )
         try:
             streamer.send_line("$H")
         except OSError as e:
@@ -1423,6 +1431,12 @@ class Daemon:
             if violation:
                 raise RpcError(ERR_STATE, f"frame refused: {violation}")
         streamer = self._require_streamer()
+        if streamer.stream_desynced and not streamer.try_restore_sync():
+            self.audit(session.actor, "frame", {"job_id": job_id}, "denied:desync")
+            raise RpcError(
+                ERR_STATE,
+                "serial stream desynchronised after offset query timeout; re-attach the port",
+            )
         try:
             for line in lines:
                 streamer.send_line(line)
@@ -2159,14 +2173,27 @@ class Daemon:
         scope = self._normalize_delta_scope({"machine_id": machine_id, "delta": delta})
         if scope["machine_id"] != self.store.get_active_machine_id():
             raise RpcError(ERR_STATE, "set_profile only applies to the active machine")
-        if self.is_job_running() or self._idle_wait_active:
+        # D12-6: check busy state + consume token under the same slot lock rpc_send holds
+        # across its Idle wait and stream, then release before serial I/O.
+        lock = self._slot_lock(machine_id)
+        if not lock.acquire(blocking=False):
             self.audit(session.actor, "set_profile", scope, "denied:busy", token)
             raise RpcError(
                 ERR_BUSY, "cannot change profile while a send is waiting for Idle or streaming"
             )
-        if not self.tokens.consume(token, "set_profile", scope):
-            self.audit(session.actor, "set_profile", scope, "denied:token", token)
-            raise RpcError(ERR_PERMISSION, "missing or invalid single-use grant for this exact delta")
+        try:
+            if self.is_job_running() or self._idle_wait_active:
+                self.audit(session.actor, "set_profile", scope, "denied:busy", token)
+                raise RpcError(
+                    ERR_BUSY, "cannot change profile while a send is waiting for Idle or streaming"
+                )
+            if not self.tokens.consume(token, "set_profile", scope):
+                self.audit(session.actor, "set_profile", scope, "denied:token", token)
+                raise RpcError(
+                    ERR_PERMISSION, "missing or invalid single-use grant for this exact delta"
+                )
+        finally:
+            lock.release()
         streamer = self._require_streamer()
         try:
             profile = self.store.get_machine(machine_id)

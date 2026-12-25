@@ -442,7 +442,12 @@ def load_json(path: Path) -> dict:
 
 
 def load_machine_profile(path: Path) -> MachineProfile:
-    p = MachineProfile.from_dict(load_json(path))
+    try:
+        p = MachineProfile.from_dict(load_json(path))
+    except ValidationError as e:
+        raise ValidationError(
+            f"{path}: {e}. Fix the JSON or remove the file and re-run 'laserbeakd seed'."
+        ) from e
     if path.stem != p.id:
         raise ValidationError(f"{path}: id '{p.id}' does not match filename stem '{path.stem}'")
     return p
