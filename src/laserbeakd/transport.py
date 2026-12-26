@@ -916,7 +916,7 @@ class GrblStreamer:
         saw_ack = False
         while True:
             # D13-4: microsecond check-then-write race if a late reply arrives right after
-            # in_waiting == 0; safe because send, frame, and home are all gated by _stream_desynced.
+            # in_waiting == 0; safe because send, frame, home, and set_profile are all gated by _stream_desynced.
             if self._rx_bytes_waiting() == 0:
                 break
             ln = self._read_line()
