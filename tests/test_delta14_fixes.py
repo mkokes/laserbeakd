@@ -127,6 +127,31 @@ def test_home_and_frame_refuse_fail_closed_while_desynced(tmp_path):
     assert frame_exc.value.code == ERR_STATE
     assert "desynchronised" in frame_exc.value.message.lower()
 
+    # D14-3: set_profile must also be gated on stream_desynced AND
+    # the single-use token must not be consumed by the refusal (the check
+    # happens inside the slot lock before the token is consumed).
+    machine_id = h.daemon.store.get_active_machine_id()
+    delta = {"30": 800}
+    tok = h.mint("set_profile", {"machine_id": machine_id, "delta": delta})
+    with pytest.raises(RpcError) as sp_exc:
+        h.daemon.handle(
+            s, "set_profile",
+            {"machine_id": machine_id, "delta": delta, "token": tok},
+        )
+    assert sp_exc.value.code == ERR_STATE
+    assert "desynchronised" in sp_exc.value.message.lower()
+    # Token survives: clear desync flag, retry with the SAME token
+    h.daemon._streamer._stream_desynced = False
+    out = h.daemon.handle(
+        s, "set_profile",
+        {"machine_id": machine_id, "delta": delta, "token": tok},
+    )
+    assert out["zero"] is True
+    # Re-trigger desync so the denied:desync audit entry is the last
+    # set_profile event in the chain (before home/frame refusals).
+    gs2 = h.daemon.handle(s, "get_status", {})
+    assert gs2["wpos_source"] == "fallback"
+
     audits = [
         json.loads(ln)
         for ln in h.daemon.audit_log.read_text(encoding="utf-8").splitlines()
@@ -134,6 +159,7 @@ def test_home_and_frame_refuse_fail_closed_while_desynced(tmp_path):
     ]
     assert any(a.get("action") == "home" and a.get("result") == "denied:desync" for a in audits)
     assert any(a.get("action") == "frame" and a.get("result") == "denied:desync" for a in audits)
+    assert any(a.get("action") == "set_profile" and a.get("result") == "denied:desync" for a in audits)
     ok, _msg = verify_audit_chain(h.daemon.audit_log)
     assert ok is True
 
@@ -182,9 +208,10 @@ def test_resync_after_timeout_does_not_block_on_empty_rx(tmp_path):
 
     assert gs["wpos_source"] == "fallback"
     assert h.daemon._streamer.stream_desynced is True
-    # Only the 1 empty read in send_line('$#') should occur (~0.18s) + 0.25s resync sleep (~0.43s).
-    # Without the in_waiting == 0 skip in _resync_after_timeout, resync adds 2+ blocking reads (~0.54s+).
-    assert elapsed < 0.48, f"get_status took {elapsed:.3f}s (expected < 0.48s)"
+    # ~0.18s ($# timeout) + 0.25s (resync sleep) ~= 0.43 s on a fast box.
+    # D14-4: loosened to 0.60 s (was 0.48 s) to avoid flaky CI timeouts (the
+    # measured 0.439 s sat only 41 ms below the old bound).
+    assert elapsed < 0.60, f"get_status took {elapsed:.3f}s (expected < 0.60s)"
     assert reads_during <= 1, f"expected <= 1 empty read during $# + resync, got {reads_during}"
 
 

@@ -1385,7 +1385,7 @@ class Daemon:
             self.audit(session.actor, "home", {}, "denied:desync")
             raise RpcError(
                 ERR_STATE,
-                "serial stream desynchronised after offset query timeout; re-attach the port",
+                "serial stream desynchronised after offset query timeout; re-attach the port or abort",
             )
         try:
             streamer.send_line("$H")
@@ -1435,7 +1435,7 @@ class Daemon:
             self.audit(session.actor, "frame", {"job_id": job_id}, "denied:desync")
             raise RpcError(
                 ERR_STATE,
-                "serial stream desynchronised after offset query timeout; re-attach the port",
+                "serial stream desynchronised after offset query timeout; re-attach the port or abort",
             )
         try:
             for line in lines:
@@ -1602,7 +1602,7 @@ class Daemon:
             if self._streamer.stream_desynced and not self._streamer.try_restore_sync():
                 raise _IdleGateRefusal(
                     ERR_STATE,
-                    "serial stream desynchronised after offset query timeout; re-attach the port",
+                    "serial stream desynchronised after offset query timeout; re-attach the port or abort",
                     "denied:desync",
                 )
             if not self.tokens.consume(token, "send", token_scope):
@@ -2173,8 +2173,10 @@ class Daemon:
         scope = self._normalize_delta_scope({"machine_id": machine_id, "delta": delta})
         if scope["machine_id"] != self.store.get_active_machine_id():
             raise RpcError(ERR_STATE, "set_profile only applies to the active machine")
-        # D12-6: check busy state + consume token under the same slot lock rpc_send holds
-        # across its Idle wait and stream, then release before serial I/O.
+        # D12-6 / D14-1: the slot lock alone gates against concurrent sends —
+        # rpc_send holds it across the whole Idle wait and stream.  Check
+        # stream_desynced before consuming the single-use token (D14-3), then
+        # release the lock before any further serial I/O.
         lock = self._slot_lock(machine_id)
         if not lock.acquire(blocking=False):
             self.audit(session.actor, "set_profile", scope, "denied:busy", token)
@@ -2182,10 +2184,12 @@ class Daemon:
                 ERR_BUSY, "cannot change profile while a send is waiting for Idle or streaming"
             )
         try:
-            if self.is_job_running() or self._idle_wait_active:
-                self.audit(session.actor, "set_profile", scope, "denied:busy", token)
+            streamer = self._require_streamer()
+            if streamer.stream_desynced and not streamer.try_restore_sync():
+                self.audit(session.actor, "set_profile", scope, "denied:desync", token)
                 raise RpcError(
-                    ERR_BUSY, "cannot change profile while a send is waiting for Idle or streaming"
+                    ERR_STATE,
+                    "serial stream desynchronised after offset query timeout; re-attach the port or abort",
                 )
             if not self.tokens.consume(token, "set_profile", scope):
                 self.audit(session.actor, "set_profile", scope, "denied:token", token)
@@ -2194,7 +2198,6 @@ class Daemon:
                 )
         finally:
             lock.release()
-        streamer = self._require_streamer()
         try:
             profile = self.store.get_machine(machine_id)
         except KeyError as e:
